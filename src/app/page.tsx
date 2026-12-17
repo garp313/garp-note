@@ -12,14 +12,33 @@ import { ImportPDF, ImportedNotebook } from '@/components/ImportPDF';
 import { COLORS } from '@/lib/data';
 import { exportPage, exportSection, exportNotebook } from '@/lib/exportPdf';
 import { ContextTarget } from '@/types';
+import { AuthGate, useAuth } from '@/components/AuthGate';
 
-export default function NoteFlowPage() {
+export default function Home() {
+  return (
+    <AuthGate>
+      <NoteFlowPage />
+    </AuthGate>
+  );
+}
+
+const SAVE_LABEL: Record<string, string> = {
+  loading: 'Carregando…',
+  saved: 'Salvo ✓',
+  saving: 'Salvando…',
+  error: 'Erro ao salvar — tentando de novo',
+  conflict: 'Conflito de versão',
+};
+
+function NoteFlowPage() {
+  const { signOut } = useAuth();
   const {
     data, editorRef, titleRef,
     getActivNb, getActivSec, getActivPage,
     flushEditor, selectNotebook, selectSection, selectPage,
     createNotebook, createSection, createPage,
     renameItem, deleteItem, search, updateData,
+    saveStatus, loadError, retrySave, forceSave,
   } = useNoteFlow();
 
   // Dark mode
@@ -286,6 +305,13 @@ export default function NoteFlowPage() {
   const activSec = getActivSec();
   const activPage = getActivPage();
 
+  if (loadError) {
+    return <div className="auth-screen"><div className="auth-card"><p className="auth-error">{loadError}</p><button className="btn-sec" onClick={() => location.reload()}>Recarregar</button></div></div>;
+  }
+  if (saveStatus === 'loading') {
+    return <div className="auth-screen"><div className="auth-card"><p className="auth-muted">Carregando suas notas…</p></div></div>;
+  }
+
   return (
     <div className={`app${dark ? ' dark' : ''}`}>
       {/* TOPBAR */}
@@ -351,6 +377,12 @@ export default function NoteFlowPage() {
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
           )}
         </button>
+        <span className={`save-status ${saveStatus}`} title={saveStatus === 'error' ? 'Clique para tentar agora' : undefined} onClick={saveStatus === 'error' ? () => retrySave() : undefined} role="status">
+          {SAVE_LABEL[saveStatus]}
+        </span>
+        <button className="top-btn" onClick={async () => { flushEditor(); await new Promise(r => setTimeout(r, 300)); await retrySave(); await signOut(); }} title="Sair da conta">
+          Sair
+        </button>
       </header>
 
       {/* SIDEBAR */}
@@ -397,6 +429,22 @@ export default function NoteFlowPage() {
           </div>
         </div>
       </main>
+
+      {saveStatus === 'conflict' && (
+        <div className="modal-backdrop" style={{ display: 'flex' }}>
+          <div className="modal" role="alertdialog" aria-label="Conflito ao salvar">
+            <h3>O caderno mudou em outro lugar</h3>
+            <p style={{ fontSize: '13.5px', color: 'var(--muted)', lineHeight: 1.5 }}>
+              Suas notas foram alteradas em outra aba ou dispositivo. Recarregar mostra a versão mais recente (o que você mudou aqui depois disso se perde).
+              Salvar mesmo assim grava esta versão; a outra fica guardada no histórico.
+            </p>
+            <div className="modal-actions">
+              <button className="btn-sec" onClick={() => location.reload()}>Recarregar</button>
+              <button className="btn-primary" onClick={() => forceSave()}>Salvar esta versão</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* CONTEXT MENU */}
       {ctx.target && (

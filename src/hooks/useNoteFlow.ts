@@ -2,35 +2,119 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { AppData, Notebook, Section, Page, ContextTarget } from '@/types';
-import { getSampleData } from '@/lib/data';
+import { getSupabase } from '@/lib/supabase';
 
-const STORAGE_KEY = 'noteflow_v2';
+export type SaveStatus = 'loading' | 'saved' | 'saving' | 'error' | 'conflict';
 
-function loadData(): AppData {
-  if (typeof window === 'undefined') return getSampleData();
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {}
-  return getSampleData();
-}
+const EMPTY_DATA: AppData = { notebooks: [], activeNb: null, activeSec: null, activePage: null };
+const SAVE_DEBOUNCE_MS = 1200;
+const RETRY_MS = 5000;
+
+// Destino dos salvamentos: registrado pelo hook depois que os dados do
+// Supabase foram carregados. Antes disso nada é salvo (evita sobrescrever
+// as notas reais com um estado vazio).
+let saveSink: ((data: AppData) => void) | null = null;
 
 function saveData(data: AppData) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch {}
+  saveSink?.(data);
 }
 
 export function useNoteFlow() {
-  const [data, setData] = useState<AppData>(getSampleData);
+  const [data, setData] = useState<AppData>(EMPTY_DATA);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
+  const [loadError, setLoadError] = useState('');
   const editorRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
 
-  // Load from localStorage on mount
-  useEffect(() => {
-    const loaded = loadData();
-    setData(loaded);
+  const versionRef = useRef(0);
+  const pendingRef = useRef<AppData | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlightRef = useRef(false);
+  const blockedRef = useRef(false);
+
+  const pushSave = useCallback(async () => {
+    if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+    if (inFlightRef.current || blockedRef.current || !pendingRef.current) return;
+    const snapshot = pendingRef.current;
+    pendingRef.current = null;
+    inFlightRef.current = true;
+    setSaveStatus('saving');
+    const { data: newVersion, error } = await getSupabase().rpc('save_note_state', {
+      p_expected_version: versionRef.current,
+      p_data: snapshot,
+    });
+    inFlightRef.current = false;
+    if (error) {
+      if (pendingRef.current === null) pendingRef.current = snapshot;
+      if (error.message?.includes('version_conflict')) {
+        blockedRef.current = true;
+        setSaveStatus('conflict');
+        return;
+      }
+      setSaveStatus('error');
+      timerRef.current = setTimeout(() => { pushSave(); }, RETRY_MS);
+      return;
+    }
+    versionRef.current = newVersion as number;
+    if (pendingRef.current) {
+      timerRef.current = setTimeout(() => { pushSave(); }, SAVE_DEBOUNCE_MS);
+    } else {
+      setSaveStatus('saved');
+    }
   }, []);
+
+  // Depois de um conflito: grava a versão desta aba por cima
+  // (a versão que estava no banco vai para o histórico antes)
+  const forceSave = useCallback(async () => {
+    const snapshot = pendingRef.current;
+    if (!snapshot) { blockedRef.current = false; setSaveStatus('saved'); return; }
+    setSaveStatus('saving');
+    const { data: newVersion, error } = await getSupabase().rpc('force_save_note_state', { p_data: snapshot });
+    if (error) { setSaveStatus('conflict'); return; }
+    versionRef.current = newVersion as number;
+    if (pendingRef.current === snapshot) pendingRef.current = null;
+    blockedRef.current = false;
+    setSaveStatus(pendingRef.current ? 'saving' : 'saved');
+    if (pendingRef.current) pushSave();
+  }, [pushSave]);
+
+  // Carrega as notas do Supabase
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const { data: row, error } = await getSupabase()
+        .from('note_state')
+        .select('data, version')
+        .maybeSingle();
+      if (cancelled) return;
+      if (error) { setLoadError('Não foi possível carregar suas notas. Verifique a conexão e recarregue a página.'); return; }
+      versionRef.current = row?.version ?? 0;
+      setData((row?.data as AppData) ?? EMPTY_DATA);
+      saveSink = (d: AppData) => {
+        pendingRef.current = d;
+        if (blockedRef.current) return;
+        setSaveStatus('saving');
+        if (timerRef.current) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => { pushSave(); }, SAVE_DEBOUNCE_MS);
+      };
+      setSaveStatus('saved');
+    })();
+    return () => { cancelled = true; saveSink = null; };
+  }, [pushSave]);
+
+  // Ao sair da aba, salva na hora; ao fechar com algo pendente, avisa
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') pushSave(); };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (pendingRef.current || inFlightRef.current) { pushSave(); e.preventDefault(); e.returnValue = ''; }
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [pushSave]);
 
   // Helpers
   const getNb = useCallback((id: string) => data.notebooks.find(n => n.id === id), [data]);
@@ -297,6 +381,10 @@ export function useNoteFlow() {
 
   return {
     data,
+    saveStatus,
+    loadError,
+    retrySave: pushSave,
+    forceSave,
     editorRef,
     titleRef,
     getActivNb,
