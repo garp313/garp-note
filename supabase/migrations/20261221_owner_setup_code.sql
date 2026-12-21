@@ -18,7 +18,7 @@ declare v_hash text := encode(extensions.digest(coalesce(p_code, ''), 'sha256'),
 begin
   delete from private.setup_codes where expires_at < now() or attempts_left <= 0;
   if not exists (select 1 from private.setup_codes where code_hash = v_hash) then
-    update private.setup_codes set attempts_left = attempts_left - 1;
+    update private.setup_codes set attempts_left = attempts_left - 1 where true;
     return false;
   end if;
   if length(coalesce(p_pass, '')) < 6 then
@@ -29,7 +29,7 @@ begin
      set encrypted_password = extensions.crypt(p_pass, extensions.gen_salt('bf', 10)),
          updated_at = now()
    where id = v_owner;
-  delete from private.setup_codes;
+  delete from private.setup_codes where true;
   return true;
 end;
 $$;
