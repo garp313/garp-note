@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { getSupabase } from '@/lib/supabase';
 
-type Stage = 'loading' | 'signedOut' | 'recover' | 'notAllowed' | 'ready' | 'misconfigured';
+type Stage = 'loading' | 'signedOut' | 'setup' | 'notAllowed' | 'ready' | 'misconfigured';
 
 interface AuthCtx { userId: string; signOut: () => Promise<void>; }
 const AuthContext = createContext<AuthCtx | null>(null);
@@ -26,6 +26,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [info, setInfo] = useState('');
   const [newPass, setNewPass] = useState('');
   const [newPass2, setNewPass2] = useState('');
+  const [setupCode, setSetupCode] = useState('');
 
   const evaluate = useCallback(async () => {
     let supabase;
@@ -34,7 +35,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { setUserId(null); setStage('signedOut'); return; }
     setUserId(user.id);
-    if (new URLSearchParams(window.location.search).get('recuperar') === '1') { setStage('recover'); return; }
     const { data: allowed } = await supabase.rpc('is_allowed');
     setStage(allowed === true ? 'ready' : 'notAllowed');
   }, []);
@@ -65,29 +65,20 @@ export function AuthGate({ children }: { children: ReactNode }) {
     } finally { setBusy(false); }
   };
 
-  const forgot = async () => {
-    setError(''); setInfo(''); setBusy(true);
-    try {
-      const { error: err } = await getSupabase().auth.resetPasswordForEmail(OWNER_EMAIL, {
-        redirectTo: `${window.location.origin}/?recuperar=1`,
-      });
-      if (err) { setError(err.status === 429 ? 'Muitas tentativas. Espere alguns minutos.' : 'Não foi possível enviar o e-mail de recuperação.'); return; }
-      setInfo('Enviamos um link para o seu e-mail. Abra o link neste mesmo navegador e defina a nova palavra-chave.');
-    } finally { setBusy(false); }
-  };
-
+  // Define a palavra-chave com um código de configuração de uso único
   const saveNewPass = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    if (newPass.length < 12) { setError('Use pelo menos 12 caracteres (de preferência uma frase com 4 ou mais palavras).'); return; }
+    setError(''); setInfo('');
+    if (newPass.length < 6) { setError('Use pelo menos 6 caracteres.'); return; }
     if (newPass !== newPass2) { setError('As duas palavras-chave não são iguais.'); return; }
     setBusy(true);
     try {
-      const { error: err } = await getSupabase().auth.updateUser({ password: newPass });
-      if (err) { setError('Não foi possível salvar. Peça um novo link de recuperação.'); return; }
-      setNewPass(''); setNewPass2('');
-      window.history.replaceState(null, '', '/');
-      setInfo('Palavra-chave alterada.');
+      const supabase = getSupabase();
+      const { data: ok, error: err } = await supabase.rpc('set_owner_passphrase', { p_code: setupCode.trim().toUpperCase(), p_pass: newPass });
+      if (err || ok !== true) { setError('Código de configuração inválido ou expirado.'); return; }
+      const { error: loginErr } = await supabase.auth.signInWithPassword({ email: OWNER_EMAIL, password: newPass });
+      setNewPass(''); setNewPass2(''); setSetupCode('');
+      if (loginErr) { setStage('signedOut'); setInfo('Palavra-chave definida. Entre com ela.'); return; }
       await evaluate();
     } finally { setBusy(false); }
   };
@@ -122,19 +113,22 @@ export function AuthGate({ children }: { children: ReactNode }) {
               <input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)} style={{ width: 'auto' }} /> Mostrar
             </label>
             <button className="btn-primary" type="submit" disabled={busy}>{busy ? 'Aguarde…' : 'Entrar'}</button>
-            <button type="button" className="btn-sec" onClick={forgot} disabled={busy}>Definir nova palavra-chave</button>
+            <button type="button" className="auth-link" onClick={() => { setStage('setup'); setError(''); setInfo(''); }}>Definir palavra-chave (tenho um código)</button>
           </form>
         )}
 
-        {stage === 'recover' && (
+        {stage === 'setup' && (
           <form onSubmit={saveNewPass} className="auth-form">
-            <h2>Nova palavra-chave</h2>
+            <h2>Definir palavra-chave</h2>
+            <label className="modal-label" htmlFor="setup-code">Código de configuração</label>
+            <input id="setup-code" type="text" autoComplete="off" spellCheck={false} required autoFocus value={setupCode} onChange={e => setSetupCode(e.target.value)} placeholder="XXXXX-XXXXX" />
             <input type="text" name="username" autoComplete="username" value={OWNER_EMAIL} readOnly hidden />
             <label className="modal-label" htmlFor="np1">Nova palavra-chave</label>
-            <input id="np1" type="password" autoComplete="new-password" required autoFocus value={newPass} onChange={e => setNewPass(e.target.value)} />
+            <input id="np1" type="password" autoComplete="new-password" required value={newPass} onChange={e => setNewPass(e.target.value)} />
             <label className="modal-label" htmlFor="np2">Repita</label>
             <input id="np2" type="password" autoComplete="new-password" required value={newPass2} onChange={e => setNewPass2(e.target.value)} />
-            <button className="btn-primary" type="submit" disabled={busy}>{busy ? 'Salvando…' : 'Salvar'}</button>
+            <button className="btn-primary" type="submit" disabled={busy}>{busy ? 'Salvando…' : 'Salvar e entrar'}</button>
+            <button type="button" className="auth-link" onClick={() => { setStage('signedOut'); setError(''); }}>Voltar</button>
           </form>
         )}
 
