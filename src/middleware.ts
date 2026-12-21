@@ -1,8 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 
-// Mantém a sessão (cookies) atualizada e bloqueia /api/* sem login completo
-// (senha + código de verificação) de um usuário autorizado.
+// Mantém a sessão (cookies) atualizada e bloqueia /api/* sem login de um usuário autorizado.
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -29,8 +28,6 @@ export async function middleware(request: NextRequest) {
   if (isApi) {
     const deny = () => NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
     if (!user) return deny();
-    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (aal?.currentLevel !== 'aal2') return deny();
     const { data: allowed, error } = await supabase.rpc('is_allowed');
     if (error || allowed !== true) return deny();
   }
