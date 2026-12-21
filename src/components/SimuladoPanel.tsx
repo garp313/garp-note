@@ -1,0 +1,312 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import type { AppData } from '@/types';
+import {
+  buildClozeQuestions, normalizeAnswer, pagesToText, simuladoToHtml,
+  type AnswerRecord, type Question, type SourcePage,
+} from '@/lib/simulado';
+
+interface Props {
+  data: AppData;
+  onClose: () => void;
+  onGoToPage: (pageId: string) => void;
+  onSaveAsPage: (notebookId: string, title: string, html: string) => void;
+}
+
+type Step = 'setup' | 'loading' | 'quiz' | 'result';
+type Mode = 'ia' | 'lacunas';
+
+export function SimuladoPanel({ data, onClose, onGoToPage, onSaveAsPage }: Props) {
+  const [step, setStep] = useState<Step>('setup');
+  const [selectedSecs, setSelectedSecs] = useState<Set<string>>(() => {
+    const nb = data.notebooks.find(n => n.id === data.activeNb);
+    return new Set(nb ? nb.sections.map(s => s.id) : []);
+  });
+  const [keywords, setKeywords] = useState('');
+  const [count, setCount] = useState(10);
+  const [mode, setMode] = useState<Mode>('ia');
+  const [useMultipla, setUseMultipla] = useState(true);
+  const [useCurta, setUseCurta] = useState(true);
+  const [error, setError] = useState('');
+
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [answers, setAnswers] = useState<AnswerRecord[]>([]);
+  const [idx, setIdx] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const [given, setGiven] = useState('');
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  const pageIndex = useMemo(() => {
+    const m = new Map<string, { title: string; nbId: string }>();
+    data.notebooks.forEach(nb => nb.sections.forEach(s => s.pages.forEach(p => m.set(p.id, { title: p.title, nbId: nb.id }))));
+    return m;
+  }, [data]);
+
+  const selectedPages: SourcePage[] = useMemo(() => {
+    const out: SourcePage[] = [];
+    data.notebooks.forEach(nb => nb.sections.forEach(s => {
+      if (selectedSecs.has(s.id)) s.pages.forEach(p => out.push({ id: p.id, title: p.title, content: p.content }));
+    }));
+    return out;
+  }, [data, selectedSecs]);
+
+  const firstSelectedNb = useMemo(
+    () => data.notebooks.find(nb => nb.sections.some(s => selectedSecs.has(s.id)))?.id ?? data.activeNb ?? data.notebooks[0]?.id,
+    [data, selectedSecs],
+  );
+
+  const toggleSec = (id: string) => setSelectedSecs(prev => {
+    const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n;
+  });
+  const toggleNb = (nbId: string) => {
+    const nb = data.notebooks.find(n => n.id === nbId);
+    if (!nb) return;
+    const all = nb.sections.every(s => selectedSecs.has(s.id));
+    setSelectedSecs(prev => {
+      const n = new Set(prev);
+      nb.sections.forEach(s => (all ? n.delete(s.id) : n.add(s.id)));
+      return n;
+    });
+  };
+
+  const start = async () => {
+    setError('');
+    if (!selectedPages.length) { setError('Escolha pelo menos uma seção com páginas.'); return; }
+    const kws = keywords.split(',').map(k => k.trim()).filter(Boolean);
+
+    if (mode === 'lacunas') {
+      const qs = buildClozeQuestions(selectedPages, kws, count);
+      if (!qs.length) {
+        setError(kws.length
+          ? 'Nenhum termo em negrito ou marca-texto aparece junto dessas palavras-chave.'
+          : 'Nenhum termo em negrito ou marca-texto nas seções escolhidas. Marque os termos importantes e tente de novo.');
+        return;
+      }
+      begin(qs);
+      return;
+    }
+
+    const types = [useMultipla && 'multipla', useCurta && 'curta'].filter(Boolean);
+    if (!types.length) { setError('Escolha pelo menos um tipo de questão.'); return; }
+    setStep('loading');
+    try {
+      const res = await fetch('/api/simulado', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: pagesToText(selectedPages), keywords: kws, count, types }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !Array.isArray(body.questions)) {
+        setError(body.error || (res.status === 401 ? 'Sua sessão expirou. Recarregue a página e entre de novo.' : 'Não foi possível gerar o simulado.'));
+        setStep('setup');
+        return;
+      }
+      begin(body.questions as Question[]);
+    } catch {
+      setError('Sem conexão com o servidor. Tente de novo.');
+      setStep('setup');
+    }
+  };
+
+  const begin = (qs: Question[]) => {
+    setQuestions(qs); setAnswers([]); setIdx(0);
+    setRevealed(false); setGiven(''); setChosen(null); setSaved(false);
+    setStep('quiz');
+  };
+
+  const q = questions[idx];
+
+  const record = (correct: boolean, value: string) => {
+    setAnswers(prev => { const n = [...prev]; n[idx] = { correct, given: value }; return n; });
+    setRevealed(true);
+  };
+
+  const next = () => {
+    if (idx + 1 >= questions.length) { setStep('result'); return; }
+    setIdx(idx + 1); setRevealed(false); setGiven(''); setChosen(null);
+  };
+
+  const score = answers.filter(a => a?.correct).length;
+  const title = `Simulado ${new Date().toLocaleDateString('pt-BR')} — ${score}/${questions.length}`;
+
+  return (
+    <div className="modal-backdrop" style={{ display: 'flex' }} onClick={e => { if (e.target === e.currentTarget && step !== 'loading') onClose(); }}>
+      <div className="modal sim-modal" role="dialog" aria-label="Simulado">
+        <div className="sim-head">
+          <h3>Simulado</h3>
+          <button className="sim-close" onClick={onClose} aria-label="Fechar">✕</button>
+        </div>
+
+        {step === 'setup' && (
+          <div className="sim-body">
+            <div className="sim-label">De onde tirar as questões</div>
+            <div className="sim-sources">
+              {data.notebooks.length === 0 && <p className="auth-muted">Você ainda não tem cadernos.</p>}
+              {data.notebooks.map(nb => (
+                <div key={nb.id} className="sim-nb">
+                  <label className="sim-check sim-nb-name">
+                    <input type="checkbox" checked={nb.sections.length > 0 && nb.sections.every(s => selectedSecs.has(s.id))} onChange={() => toggleNb(nb.id)} />
+                    <span style={{ color: nb.color }}>●</span> {nb.name}
+                  </label>
+                  <div className="sim-secs">
+                    {nb.sections.map(s => (
+                      <label key={s.id} className="sim-check">
+                        <input type="checkbox" checked={selectedSecs.has(s.id)} onChange={() => toggleSec(s.id)} />
+                        {s.name} <span className="auth-muted">({s.pages.length})</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <label className="sim-label" htmlFor="sim-kw">Palavras-chave (opcional, separadas por vírgula)</label>
+            <input id="sim-kw" className="sim-input" value={keywords} onChange={e => setKeywords(e.target.value)} placeholder="ex.: derivada, limite, regra da cadeia" />
+
+            <div className="sim-row">
+              <div>
+                <div className="sim-label">Questões</div>
+                <div className="sim-seg">
+                  {[5, 10, 20].map(n => (
+                    <button key={n} className={count === n ? 'active' : ''} onClick={() => setCount(n)}>{n}</button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="sim-label">Modo</div>
+                <div className="sim-seg">
+                  <button className={mode === 'ia' ? 'active' : ''} onClick={() => setMode('ia')}>IA (Gemini)</button>
+                  <button className={mode === 'lacunas' ? 'active' : ''} onClick={() => setMode('lacunas')}>Lacunas</button>
+                </div>
+              </div>
+            </div>
+
+            {mode === 'ia' ? (
+              <>
+                <div className="sim-row">
+                  <label className="sim-check"><input type="checkbox" checked={useMultipla} onChange={e => setUseMultipla(e.target.checked)} /> Múltipla escolha</label>
+                  <label className="sim-check"><input type="checkbox" checked={useCurta} onChange={e => setUseCurta(e.target.checked)} /> Resposta curta</label>
+                </div>
+                <p className="sim-note">Só o texto das seções marcadas é enviado ao Gemini. No plano gratuito, o Google pode usar esse conteúdo para melhorar os produtos dele — não marque cadernos com dados sigilosos.</p>
+              </>
+            ) : (
+              <p className="sim-note">Usa os termos que você deixou em <b>negrito</b> ou com marca-texto. Não usa IA nem internet.</p>
+            )}
+
+            <p className="auth-muted">{selectedPages.length} página(s) selecionada(s)</p>
+            {error && <p className="auth-error">{error}</p>}
+            <div className="modal-actions">
+              <button className="btn-sec" onClick={onClose}>Cancelar</button>
+              <button className="btn-primary" onClick={start} disabled={!selectedPages.length}>Gerar simulado</button>
+            </div>
+          </div>
+        )}
+
+        {step === 'loading' && (
+          <div className="sim-body sim-center">
+            <div className="sim-spinner" />
+            <p className="auth-muted">Montando seu simulado…</p>
+          </div>
+        )}
+
+        {step === 'quiz' && q && (
+          <div className="sim-body">
+            <div className="sim-progress"><div style={{ width: `${((idx + (revealed ? 1 : 0)) / questions.length) * 100}%` }} /></div>
+            <p className="auth-muted">Questão {idx + 1} de {questions.length}</p>
+            <p className="sim-prompt">{q.prompt}</p>
+
+            {q.type === 'multipla' && q.options && (
+              <div className="sim-options">
+                {q.options.map((opt, i) => {
+                  const cls = !revealed ? '' : i === q.correctIndex ? 'right' : i === chosen ? 'wrong' : 'dim';
+                  return (
+                    <button key={i} className={`sim-option ${cls}`} disabled={revealed}
+                      onClick={() => { setChosen(i); record(i === q.correctIndex, opt); }}>
+                      <span className="sim-letter">{String.fromCharCode(65 + i)}</span> {opt}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {q.type === 'lacuna' && (
+              <form onSubmit={e => {
+                e.preventDefault();
+                if (revealed) { next(); return; }
+                record(normalizeAnswer(given) === normalizeAnswer(q.answer), given);
+              }}>
+                <input className="sim-input" autoFocus value={given} onChange={e => setGiven(e.target.value)} disabled={revealed} placeholder="Complete a lacuna" />
+                {!revealed && <div className="modal-actions"><button className="btn-primary" type="submit">Responder</button></div>}
+              </form>
+            )}
+
+            {q.type === 'curta' && (
+              <>
+                <textarea className="sim-input" rows={3} value={given} onChange={e => setGiven(e.target.value)} disabled={revealed} placeholder="Escreva sua resposta" />
+                {!revealed && (
+                  <div className="modal-actions"><button className="btn-primary" onClick={() => setRevealed(true)}>Ver resposta</button></div>
+                )}
+              </>
+            )}
+
+            {revealed && (
+              <div className="sim-feedback">
+                {q.type !== 'curta' && (
+                  <p className={answers[idx]?.correct ? 'sim-ok' : 'sim-bad'}>{answers[idx]?.correct ? 'Acertou!' : 'Errou.'}</p>
+                )}
+                {q.type !== 'multipla' && <p>Resposta: <b>{q.answer}</b></p>}
+                {q.explanation && <p className="auth-muted">{q.explanation}</p>}
+                {pageIndex.has(q.sourcePageId) && (
+                  <button className="auth-link" onClick={() => { onGoToPage(q.sourcePageId); onClose(); }}>
+                    Ver anotação: {pageIndex.get(q.sourcePageId)!.title}
+                  </button>
+                )}
+                <div className="modal-actions">
+                  {q.type === 'curta' && answers[idx] === undefined ? (
+                    <>
+                      <button className="btn-sec" onClick={() => record(false, given)}>Errei</button>
+                      <button className="btn-primary" onClick={() => record(true, given)}>Acertei</button>
+                    </>
+                  ) : (
+                    <button className="btn-primary" onClick={next}>{idx + 1 >= questions.length ? 'Ver resultado' : 'Próxima'}</button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {step === 'result' && (
+          <div className="sim-body">
+            <div className="sim-score">{score} de {questions.length}</div>
+            <div className="sim-review">
+              {questions.map((qq, i) => (
+                <div key={i} className="sim-review-item">
+                  <span>{answers[i]?.correct ? '✅' : '❌'}</span>
+                  <div>
+                    <div>{qq.prompt}</div>
+                    <div className="auth-muted">Resposta: {qq.answer}</div>
+                    {pageIndex.has(qq.sourcePageId) && (
+                      <button className="auth-link" onClick={() => { onGoToPage(qq.sourcePageId); onClose(); }}>
+                        Ver anotação: {pageIndex.get(qq.sourcePageId)!.title}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="modal-actions">
+              <button className="btn-sec" onClick={() => setStep('setup')}>Novo simulado</button>
+              <button className="btn-primary" disabled={saved || !firstSelectedNb}
+                onClick={() => { if (firstSelectedNb) { onSaveAsPage(firstSelectedNb, title, simuladoToHtml(questions, answers, title)); setSaved(true); } }}>
+                {saved ? 'Salvo na seção "Simulados" ✓' : 'Salvar como página'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

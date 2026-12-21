@@ -13,6 +13,9 @@ import { COLORS } from '@/lib/data';
 import { exportPage, exportSection, exportNotebook } from '@/lib/exportPdf';
 import { ContextTarget } from '@/types';
 import { AuthGate, useAuth } from '@/components/AuthGate';
+import { SimuladoPanel } from '@/components/SimuladoPanel';
+import { mergeLocalData, readLocalData } from '@/lib/importLocal';
+import type { AppData, Page } from '@/types';
 
 export default function Home() {
   return (
@@ -198,6 +201,60 @@ function NoteFlowPage() {
 
   // Import PDF modal
   const [importModal, setImportModal] = useState(false);
+  const [simOpen, setSimOpen] = useState(false);
+
+  // Notas antigas guardadas neste navegador (antes do login)
+  const [localImport, setLocalImport] = useState<{ data: AppData; added: number; key: string } | null>(null);
+  useEffect(() => {
+    if (saveStatus === 'loading') return;
+    const local = readLocalData();
+    if (!local) return;
+    const key = 'nf_import_seen_' + JSON.stringify(local).length;
+    try { if (localStorage.getItem(key)) return; } catch {}
+    const { added } = mergeLocalData(data, local);
+    if (added > 0) setLocalImport({ data: local, added, key });
+    else { try { localStorage.setItem(key, '1'); } catch {} }
+    // roda uma vez, logo depois de carregar as notas da conta
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveStatus === 'loading']);
+
+  const acceptLocalImport = () => {
+    if (!localImport) return;
+    flushEditor();
+    updateData(prev => mergeLocalData(prev, localImport.data).merged);
+    try { localStorage.setItem(localImport.key, '1'); } catch {}
+    showToast(`${localImport.added} caderno(s) trazido(s) para a sua conta`);
+    setLocalImport(null);
+  };
+  const dismissLocalImport = () => {
+    if (localImport) { try { localStorage.setItem(localImport.key, '1'); } catch {} }
+    setLocalImport(null);
+  };
+
+  const goToPage = (pageId: string) => {
+    flushEditor();
+    updateData(prev => {
+      for (const nb of prev.notebooks) for (const sec of nb.sections) {
+        if (sec.pages.some(p => p.id === pageId)) return { ...prev, activeNb: nb.id, activeSec: sec.id, activePage: pageId };
+      }
+      return prev;
+    });
+  };
+
+  const saveSimuladoAsPage = (notebookId: string, title: string, html: string) => {
+    flushEditor();
+    const pg: Page = { id: 'p' + Date.now(), title, content: html, date: new Date().toLocaleDateString('pt-BR') };
+    updateData(prev => {
+      const next = JSON.parse(JSON.stringify(prev)) as AppData;
+      const nb = next.notebooks.find(n => n.id === notebookId);
+      if (!nb) return prev;
+      let sec = nb.sections.find(s => s.name === 'Simulados');
+      if (!sec) { sec = { id: 's' + Date.now(), name: 'Simulados', color: '#6c63ff', pages: [] }; nb.sections.push(sec); }
+      sec.pages.push(pg);
+      return next;
+    });
+    showToast('Simulado salvo na seção "Simulados"');
+  };
   const handleImportPDF = useCallback((imported: ImportedNotebook) => {
     const now = new Date().toLocaleDateString('pt-BR');
     const ts = Date.now();
@@ -351,6 +408,10 @@ function NoteFlowPage() {
           )}
         </div>
 
+        <button className="top-btn" onClick={() => setSimOpen(true)} title="Montar um simulado a partir dos cadernos">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          Simulado
+        </button>
         <button className="top-btn" onClick={() => setImportModal(true)}>
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           Importar PDF
@@ -443,6 +504,18 @@ function NoteFlowPage() {
               <button className="btn-primary" onClick={() => forceSave()}>Salvar esta versão</button>
             </div>
           </div>
+        </div>
+      )}
+
+      {simOpen && (
+        <SimuladoPanel data={data} onClose={() => setSimOpen(false)} onGoToPage={goToPage} onSaveAsPage={saveSimuladoAsPage} />
+      )}
+
+      {localImport && (
+        <div className="import-banner" role="status">
+          <span>Encontramos {localImport.added} caderno(s) salvos só neste navegador ({localImport.data.notebooks.map(n => n.name).join(', ')}).</span>
+          <button className="btn-primary" onClick={acceptLocalImport}>Trazer para a minha conta</button>
+          <button className="btn-sec" onClick={dismissLocalImport}>Agora não</button>
         </div>
       )}
 
