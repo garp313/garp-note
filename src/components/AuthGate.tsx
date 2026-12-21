@@ -72,7 +72,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         redirectTo: `${window.location.origin}/?recuperar=1`,
       });
       if (err) { setError(err.status === 429 ? 'Muitas tentativas. Espere alguns minutos.' : 'Não foi possível enviar o e-mail de recuperação.'); return; }
-      setInfo('Enviamos um link para o seu e-mail. Abra neste mesmo navegador para definir uma nova palavra-chave.');
+      setInfo('Enviamos um link para o seu e-mail. Abra o link neste mesmo navegador e defina a nova palavra-chave.');
     } finally { setBusy(false); }
   };
 
@@ -122,7 +122,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
               <input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)} style={{ width: 'auto' }} /> Mostrar
             </label>
             <button className="btn-primary" type="submit" disabled={busy}>{busy ? 'Aguarde…' : 'Entrar'}</button>
-            <button type="button" className="auth-link" onClick={forgot} disabled={busy}>Esqueci a palavra-chave</button>
+            <button type="button" className="btn-sec" onClick={forgot} disabled={busy}>Definir nova palavra-chave</button>
           </form>
         )}
 
