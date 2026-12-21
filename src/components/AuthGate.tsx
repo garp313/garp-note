@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { getSupabase } from '@/lib/supabase';
 
-type Stage = 'loading' | 'signedOut' | 'notAllowed' | 'ready' | 'misconfigured';
+type Stage = 'loading' | 'signedOut' | 'recover' | 'notAllowed' | 'ready' | 'misconfigured';
 
 interface AuthCtx { userId: string; signOut: () => Promise<void>; }
 const AuthContext = createContext<AuthCtx | null>(null);
@@ -23,6 +23,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [newPass2, setNewPass2] = useState('');
 
   const evaluate = useCallback(async () => {
     let supabase;
@@ -31,6 +34,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { setUserId(null); setStage('signedOut'); return; }
     setUserId(user.id);
+    if (new URLSearchParams(window.location.search).get('recuperar') === '1') { setStage('recover'); return; }
     const { data: allowed } = await supabase.rpc('is_allowed');
     setStage(allowed === true ? 'ready' : 'notAllowed');
   }, []);
@@ -57,6 +61,33 @@ export function AuthGate({ children }: { children: ReactNode }) {
         return;
       }
       setPassphrase('');
+      await evaluate();
+    } finally { setBusy(false); }
+  };
+
+  const forgot = async () => {
+    setError(''); setInfo(''); setBusy(true);
+    try {
+      const { error: err } = await getSupabase().auth.resetPasswordForEmail(OWNER_EMAIL, {
+        redirectTo: `${window.location.origin}/?recuperar=1`,
+      });
+      if (err) { setError(err.status === 429 ? 'Muitas tentativas. Espere alguns minutos.' : 'Não foi possível enviar o e-mail de recuperação.'); return; }
+      setInfo('Enviamos um link para o seu e-mail. Abra neste mesmo navegador para definir uma nova palavra-chave.');
+    } finally { setBusy(false); }
+  };
+
+  const saveNewPass = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (newPass.length < 12) { setError('Use pelo menos 12 caracteres (de preferência uma frase com 4 ou mais palavras).'); return; }
+    if (newPass !== newPass2) { setError('As duas palavras-chave não são iguais.'); return; }
+    setBusy(true);
+    try {
+      const { error: err } = await getSupabase().auth.updateUser({ password: newPass });
+      if (err) { setError('Não foi possível salvar. Peça um novo link de recuperação.'); return; }
+      setNewPass(''); setNewPass2('');
+      window.history.replaceState(null, '', '/');
+      setInfo('Palavra-chave alterada.');
       await evaluate();
     } finally { setBusy(false); }
   };
@@ -91,6 +122,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
               <input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)} style={{ width: 'auto' }} /> Mostrar
             </label>
             <button className="btn-primary" type="submit" disabled={busy}>{busy ? 'Aguarde…' : 'Entrar'}</button>
+            <button type="button" className="auth-link" onClick={forgot} disabled={busy}>Esqueci a palavra-chave</button>
+          </form>
+        )}
+
+        {stage === 'recover' && (
+          <form onSubmit={saveNewPass} className="auth-form">
+            <h2>Nova palavra-chave</h2>
+            <input type="text" name="username" autoComplete="username" value={OWNER_EMAIL} readOnly hidden />
+            <label className="modal-label" htmlFor="np1">Nova palavra-chave</label>
+            <input id="np1" type="password" autoComplete="new-password" required autoFocus value={newPass} onChange={e => setNewPass(e.target.value)} />
+            <label className="modal-label" htmlFor="np2">Repita</label>
+            <input id="np2" type="password" autoComplete="new-password" required value={newPass2} onChange={e => setNewPass2(e.target.value)} />
+            <button className="btn-primary" type="submit" disabled={busy}>{busy ? 'Salvando…' : 'Salvar'}</button>
           </form>
         )}
 
@@ -103,6 +147,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         )}
 
         {error && <p className="auth-error" role="alert">{error}</p>}
+        {info && <p className="auth-info">{info}</p>}
       </div>
     </div>
   );
