@@ -19,8 +19,15 @@ export interface Notebook {
   sections: Section[];
 }
 
+export interface QuizAttempt {
+  at: string;        // ISO
+  pageId: string;
+  correct: boolean;
+}
+
 export interface AppData {
   notebooks: Notebook[];
+  quizHistory?: QuizAttempt[];
   activeNb: string | null;
   activeSec: string | null;
   activePage: string | null;

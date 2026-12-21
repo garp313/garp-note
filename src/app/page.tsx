@@ -13,7 +13,10 @@ import { COLORS } from '@/lib/data';
 import { exportPage, exportSection, exportNotebook } from '@/lib/exportPdf';
 import { ContextTarget } from '@/types';
 import { AuthGate, useAuth } from '@/components/AuthGate';
-import { SimuladoPanel } from '@/components/SimuladoPanel';
+import { SimuladoPanel, type SimuladoPreset } from '@/components/SimuladoPanel';
+import { StudyView } from '@/components/StudyView';
+import { ShelfView } from '@/components/ShelfView';
+import type { AnswerRecord, Question } from '@/lib/simulado';
 import { mergeLocalData, readLocalData } from '@/lib/importLocal';
 import type { AppData, Page } from '@/types';
 
@@ -62,6 +65,20 @@ function NoteFlowPage() {
     document.documentElement.classList.toggle('dark', next);
   };
 
+  // Modo: Caderno, Estudo ou Estante
+  type View = 'caderno' | 'estudo' | 'estante';
+  const [view, setViewState] = useState<View>('caderno');
+  useEffect(() => {
+    try { const v = localStorage.getItem('nf_view'); if (v === 'estudo' || v === 'estante') setViewState(v); } catch {}
+  }, []);
+  const setView = useCallback((v: View) => {
+    setViewState(v);
+    try { localStorage.setItem('nf_view', v); } catch {}
+  }, []);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [simRun, setSimRun] = useState<{ preset: SimuladoPreset; k: number } | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
   // Toast
   const [toast, setToast] = useState({ msg: '', k: 0 });
   const showToast = useCallback((msg: string) => {
@@ -76,6 +93,17 @@ function NoteFlowPage() {
         e.preventDefault();
         flushEditor();
         showToast('Alterações salvas! ✓');
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'j' || e.key === 'J')) {
+        e.preventDefault();
+        setView('caderno');
+        setDrawerOpen(o => !o);
+        return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key === 'b') {
         e.preventDefault();
@@ -201,7 +229,6 @@ function NoteFlowPage() {
 
   // Import PDF modal
   const [importModal, setImportModal] = useState(false);
-  const [simOpen, setSimOpen] = useState(false);
 
   // Notas antigas guardadas neste navegador (antes do login)
   const [localImport, setLocalImport] = useState<{ data: AppData; added: number; key: string } | null>(null);
@@ -231,7 +258,22 @@ function NoteFlowPage() {
     setLocalImport(null);
   };
 
+  const recordQuiz = (questions: Question[], answers: AnswerRecord[]) => {
+    const at = new Date().toISOString();
+    const attempts = questions
+      .map((q, i) => ({ at, pageId: q.sourcePageId, correct: !!answers[i]?.correct }))
+      .filter(a => a.pageId);
+    if (!attempts.length) return;
+    updateData(prev => ({ ...prev, quizHistory: [...(prev.quizHistory ?? []), ...attempts].slice(-1000) }));
+  };
+
+  const openNotebook = (nbId: string) => {
+    setView('caderno');
+    selectNotebook(nbId);
+  };
+
   const goToPage = (pageId: string) => {
+    setView('caderno');
     flushEditor();
     updateData(prev => {
       for (const nb of prev.notebooks) for (const sec of nb.sections) {
@@ -370,22 +412,36 @@ function NoteFlowPage() {
   }
 
   return (
-    <div className={`app${dark ? ' dark' : ''}`}>
+    <div className={`app${dark ? ' dark' : ''}${view !== 'caderno' ? ' app-full' : ''}${view === 'caderno' && drawerOpen ? ' with-drawer' : ''}`}>
       {/* TOPBAR */}
       <header className="topbar">
-        <span className="logo">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '4px' }}><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"/><path d="M6 6h10M6 10h10"/></svg>
-          Cadernin do Estevão
-        </span>
+        <button className={`logo${view === 'estante' ? ' active' : ''}`} onClick={() => { flushEditor(); setView('estante'); }} title="Estante (início)">
+          <span className="logo-mark">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>
+          </span>
+          <span className="logo-text">Cadernin do Estevão</span>
+        </button>
+
+        <div className="mode-switch" role="tablist" aria-label="Modo">
+          <button role="tab" aria-selected={view === 'caderno'} className={view === 'caderno' ? 'active' : ''} onClick={() => setView('caderno')}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+            Caderno
+          </button>
+          <button role="tab" aria-selected={view === 'estudo'} className={view === 'estudo' ? 'active' : ''} onClick={() => { flushEditor(); setDrawerOpen(false); setView('estudo'); }}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"/></svg>
+            Estudo
+          </button>
+        </div>
         
         <div ref={searchContainerRef} className="search-container">
           <div className="search-icon-wrapper">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           </div>
           <input
+            ref={searchInputRef}
             className="search-bar"
             type="text"
-            placeholder="Buscar em todos os cadernos..."
+            placeholder="Buscar em todos os cadernos…   Ctrl K"
             value={query}
             onChange={e => { setQuery(e.target.value); setSearchOpen(true); }}
             onFocus={() => setSearchOpen(true)}
@@ -397,7 +453,7 @@ function NoteFlowPage() {
                 const q = query.toLowerCase();
                 const hiSnippet = r.snippet.replace(new RegExp(q, 'gi'), m => `<mark>${m}</mark>`);
                 return (
-                  <div key={r.pg.id} className="sr-item" onClick={() => goToResult(r.nb.id, r.sec.id, r.pg.id)}>
+                  <div key={r.pg.id} className="sr-item" onClick={() => { setView('caderno'); goToResult(r.nb.id, r.sec.id, r.pg.id); }}>
                     <div className="sr-path">{r.nb.name} › {r.sec.name}</div>
                     <div className="sr-title">{r.pg.title}</div>
                     <div className="sr-snippet" dangerouslySetInnerHTML={{ __html: hiSnippet }} />
@@ -408,26 +464,28 @@ function NoteFlowPage() {
           )}
         </div>
 
-        <button className="top-btn" onClick={() => setSimOpen(true)} title="Montar um simulado a partir dos cadernos">
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-          Simulado
-        </button>
+        {view === 'caderno' && (
+          <button className={`top-btn${drawerOpen ? ' on' : ''}`} onClick={() => setDrawerOpen(o => !o)} title="Utilitários de estudo desta seção (Ctrl J)" aria-pressed={drawerOpen}>
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+            <span className="top-btn-label">Utilitários</span><kbd>Ctrl J</kbd>
+          </button>
+        )}
         <button className="top-btn" onClick={() => setImportModal(true)}>
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Importar PDF
+          <span className="top-btn-label">Importar PDF</span>
         </button>
         <button className="top-btn accent" onClick={() => setNbModal(true)}>
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Novo Caderno
+          <span className="top-btn-label">Novo Caderno</span>
         </button>
-        <button className="top-btn" onClick={() => (editorRef.current as any)?.insertTextBox?.()} title="Inserir caixa de texto flutuante">
+        {view === 'caderno' && <button className="top-btn" onClick={() => (editorRef.current as any)?.insertTextBox?.()} title="Inserir caixa de texto flutuante">
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><path d="M9 17V7h6M9 7h6M12 7v10"/></svg>
-          Texto Flutuante
-        </button>
-        <button className="top-btn" onClick={() => fileInputRef.current?.click()} title="Anexar arquivos">
+          <span className="top-btn-label">Texto Flutuante</span>
+        </button>}
+        {view === 'caderno' && <button className="top-btn" onClick={() => fileInputRef.current?.click()} title="Anexar arquivos">
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
-          Anexar
-        </button>
+          <span className="top-btn-label">Anexar</span>
+        </button>}
         
         <input ref={fileInputRef} type="file" accept="image/*,.pdf" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) handleAttach(f); e.target.value = ''; }} />
         
@@ -446,6 +504,14 @@ function NoteFlowPage() {
         </button>
       </header>
 
+      {view === 'estudo' && (
+        <StudyView data={data} onGoToPage={goToPage} onStart={preset => setSimRun({ preset, k: Date.now() })} />
+      )}
+      {view === 'estante' && (
+        <ShelfView data={data} onOpenNotebook={openNotebook} onGoToPage={goToPage} onNewNotebook={() => setNbModal(true)} />
+      )}
+
+      {view === 'caderno' && <>
       {/* SIDEBAR */}
       <Sidebar
         notebooks={data.notebooks}
@@ -490,6 +556,22 @@ function NoteFlowPage() {
           </div>
         </div>
       </main>
+      </>}
+
+      {view === 'caderno' && drawerOpen && (
+        <aside className="util-drawer" aria-label="Utilitários de estudo">
+          <SimuladoPanel
+            key={data.activeSec ?? 'none'}
+            variant="drawer"
+            data={data}
+            preset={{ secIds: data.activeSec ? [data.activeSec] : [], count: 5 }}
+            onFinish={recordQuiz}
+            onClose={() => setDrawerOpen(false)}
+            onGoToPage={goToPage}
+            onSaveAsPage={saveSimuladoAsPage}
+          />
+        </aside>
+      )}
 
       {saveStatus === 'conflict' && (
         <div className="modal-backdrop" style={{ display: 'flex' }}>
@@ -507,8 +589,9 @@ function NoteFlowPage() {
         </div>
       )}
 
-      {simOpen && (
-        <SimuladoPanel data={data} onClose={() => setSimOpen(false)} onGoToPage={goToPage} onSaveAsPage={saveSimuladoAsPage} />
+      {simRun && (
+        <SimuladoPanel key={simRun.k} data={data} preset={simRun.preset} autoStart onFinish={recordQuiz}
+          onClose={() => setSimRun(null)} onGoToPage={goToPage} onSaveAsPage={saveSimuladoAsPage} />
       )}
 
       {localImport && (

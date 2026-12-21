@@ -1,14 +1,27 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppData } from '@/types';
 import {
   buildClozeQuestions, normalizeAnswer, pagesToText, simuladoToHtml,
   type AnswerRecord, type Question, type SourcePage,
 } from '@/lib/simulado';
 
+export interface SimuladoPreset {
+  secIds?: string[];
+  keywords?: string;
+  count?: number;
+  mode?: 'ia' | 'lacunas';
+  useMultipla?: boolean;
+  useCurta?: boolean;
+}
+
 interface Props {
   data: AppData;
+  preset?: SimuladoPreset;
+  autoStart?: boolean;
+  variant?: 'modal' | 'drawer';
+  onFinish?: (questions: Question[], answers: AnswerRecord[]) => void;
   onClose: () => void;
   onGoToPage: (pageId: string) => void;
   onSaveAsPage: (notebookId: string, title: string, html: string) => void;
@@ -17,17 +30,18 @@ interface Props {
 type Step = 'setup' | 'loading' | 'quiz' | 'result';
 type Mode = 'ia' | 'lacunas';
 
-export function SimuladoPanel({ data, onClose, onGoToPage, onSaveAsPage }: Props) {
+export function SimuladoPanel({ data, preset, autoStart, variant = 'modal', onFinish, onClose, onGoToPage, onSaveAsPage }: Props) {
   const [step, setStep] = useState<Step>('setup');
   const [selectedSecs, setSelectedSecs] = useState<Set<string>>(() => {
+    if (preset?.secIds) return new Set(preset.secIds);
     const nb = data.notebooks.find(n => n.id === data.activeNb);
     return new Set(nb ? nb.sections.map(s => s.id) : []);
   });
-  const [keywords, setKeywords] = useState('');
-  const [count, setCount] = useState(10);
-  const [mode, setMode] = useState<Mode>('ia');
-  const [useMultipla, setUseMultipla] = useState(true);
-  const [useCurta, setUseCurta] = useState(true);
+  const [keywords, setKeywords] = useState(preset?.keywords ?? '');
+  const [count, setCount] = useState(preset?.count ?? 10);
+  const [mode, setMode] = useState<Mode>(preset?.mode ?? 'ia');
+  const [useMultipla, setUseMultipla] = useState(preset?.useMultipla ?? true);
+  const [useCurta, setUseCurta] = useState(preset?.useCurta ?? true);
   const [error, setError] = useState('');
 
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -116,6 +130,12 @@ export function SimuladoPanel({ data, onClose, onGoToPage, onSaveAsPage }: Props
     setStep('quiz');
   };
 
+  const started = useRef(false);
+  useEffect(() => {
+    if (autoStart && !started.current) { started.current = true; start(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const q = questions[idx];
 
   const record = (correct: boolean, value: string) => {
@@ -124,7 +144,7 @@ export function SimuladoPanel({ data, onClose, onGoToPage, onSaveAsPage }: Props
   };
 
   const next = () => {
-    if (idx + 1 >= questions.length) { setStep('result'); return; }
+    if (idx + 1 >= questions.length) { setStep('result'); onFinish?.(questions, answers); return; }
     setIdx(idx + 1); setRevealed(false); setGiven(''); setChosen(null);
   };
 
@@ -132,8 +152,8 @@ export function SimuladoPanel({ data, onClose, onGoToPage, onSaveAsPage }: Props
   const title = `Simulado ${new Date().toLocaleDateString('pt-BR')} — ${score}/${questions.length}`;
 
   return (
-    <div className="modal-backdrop" style={{ display: 'flex' }} onClick={e => { if (e.target === e.currentTarget && step !== 'loading') onClose(); }}>
-      <div className="modal sim-modal" role="dialog" aria-label="Simulado">
+    <div className={variant === 'drawer' ? 'sim-drawer-wrap' : 'modal-backdrop'} style={variant === 'drawer' ? undefined : { display: 'flex' }} onClick={e => { if (variant !== 'drawer' && e.target === e.currentTarget && step !== 'loading') onClose(); }}>
+      <div className={variant === 'drawer' ? 'sim-drawer' : 'modal sim-modal'} role="dialog" aria-label="Simulado">
         <div className="sim-head">
           <h3>Simulado</h3>
           <button className="sim-close" onClick={onClose} aria-label="Fechar">✕</button>

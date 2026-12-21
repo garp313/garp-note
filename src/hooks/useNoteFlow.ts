@@ -159,8 +159,11 @@ export function useNoteFlow() {
   // Accepts an optional override for which page/section/notebook to save into,
   // so navigation and flush can be done atomically in a single setData call.
   const flushEditor = useCallback((overridePageId?: string, overrideSecId?: string, overrideNbId?: string) => {
-    const title = titleRef.current?.value ?? '';
-    const rawContent = editorRef.current?.innerHTML ?? '';
+    // Sem editor na tela (Estudo, Estante, nenhuma página aberta) não há o que salvar:
+    // ler o vazio aqui apagaria o conteúdo da página ativa.
+    if (!editorRef.current || !titleRef.current) return;
+    const title = titleRef.current.value;
+    const rawContent = editorRef.current.innerHTML;
     const content = stripColorStyles(rawContent);
     const date = new Date().toLocaleDateString('pt-BR');
     setData(prev => {
@@ -189,6 +192,7 @@ export function useNoteFlow() {
   const selectNotebook = useCallback((nbId: string) => {
     setData(prev => {
       // 1. Capture current editor values (DOM reads must happen outside setData)
+      const hasEditor = !!editorRef.current && !!titleRef.current;
       const title = titleRef.current?.value ?? '';
       const rawContent = editorRef.current?.innerHTML ?? '';
       const content = stripColorStyles(rawContent);
@@ -200,7 +204,7 @@ export function useNoteFlow() {
       const oldNb = next.notebooks.find(n => n.id === next.activeNb);
       const oldSec = oldNb?.sections.find(s => s.id === next.activeSec);
       const oldPg = oldSec?.pages.find(p => p.id === next.activePage);
-      if (oldPg) { oldPg.title = title; oldPg.content = content; oldPg.date = date; }
+      if (oldPg && hasEditor && (oldPg.title !== title || oldPg.content !== content)) { oldPg.title = title; oldPg.content = content; oldPg.date = date; }
 
       // 3. Navigate
       const nb = next.notebooks.find(n => n.id === nbId);
@@ -217,6 +221,7 @@ export function useNoteFlow() {
 
   const selectSection = useCallback((secId: string) => {
     setData(prev => {
+      const hasEditor = !!editorRef.current && !!titleRef.current;
       const title = titleRef.current?.value ?? '';
       const rawContent = editorRef.current?.innerHTML ?? '';
       const content = stripColorStyles(rawContent);
@@ -228,7 +233,7 @@ export function useNoteFlow() {
       const oldNb = next.notebooks.find(n => n.id === next.activeNb);
       const oldSec = oldNb?.sections.find(s => s.id === next.activeSec);
       const oldPg = oldSec?.pages.find(p => p.id === next.activePage);
-      if (oldPg) { oldPg.title = title; oldPg.content = content; oldPg.date = date; }
+      if (oldPg && hasEditor && (oldPg.title !== title || oldPg.content !== content)) { oldPg.title = title; oldPg.content = content; oldPg.date = date; }
 
       // Navigate
       const nb = next.notebooks.find(n => n.id === next.activeNb);
@@ -244,6 +249,7 @@ export function useNoteFlow() {
 
   const selectPage = useCallback((pgId: string) => {
     setData(prev => {
+      const hasEditor = !!editorRef.current && !!titleRef.current;
       const title = titleRef.current?.value ?? '';
       const rawContent = editorRef.current?.innerHTML ?? '';
       const content = stripColorStyles(rawContent);
@@ -255,7 +261,7 @@ export function useNoteFlow() {
       const oldNb = next.notebooks.find(n => n.id === next.activeNb);
       const oldSec = oldNb?.sections.find(s => s.id === next.activeSec);
       const oldPg = oldSec?.pages.find(p => p.id === next.activePage);
-      if (oldPg) { oldPg.title = title; oldPg.content = content; oldPg.date = date; }
+      if (oldPg && hasEditor && (oldPg.title !== title || oldPg.content !== content)) { oldPg.title = title; oldPg.content = content; oldPg.date = date; }
 
       // Then navigate to the new page
       next.activePage = pgId;
