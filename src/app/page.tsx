@@ -291,7 +291,7 @@ function NoteFlowPage() {
       const nb = next.notebooks.find(n => n.id === notebookId);
       if (!nb) return prev;
       let sec = nb.sections.find(s => s.name === 'Simulados');
-      if (!sec) { sec = { id: 's' + Date.now(), name: 'Simulados', color: '#6c63ff', pages: [] }; nb.sections.push(sec); }
+      if (!sec) { sec = { id: 's' + Date.now(), name: 'Simulados', color: '#737373', pages: [] }; nb.sections.push(sec); }
       sec.pages.push(pg);
       return next;
     });
