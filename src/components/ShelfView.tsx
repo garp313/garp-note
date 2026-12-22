@@ -1,14 +1,15 @@
 'use client';
 
 import { useMemo } from 'react';
-import type { AppData } from '@/types';
+import type { AppData, NotebookGroup } from '@/types';
+import { GROUPS, groupOf } from '@/lib/groups';
 import { recentPages, studyDays } from '@/lib/study';
 
 interface Props {
   data: AppData;
   onOpenNotebook: (nbId: string) => void;
   onGoToPage: (pageId: string) => void;
-  onNewNotebook: () => void;
+  onNewNotebook: (group: NotebookGroup) => void;
 }
 
 const WEEKS = 18;
@@ -52,25 +53,34 @@ export function ShelfView({ data, onOpenNotebook, onGoToPage, onNewNotebook }: P
             <p className="study-muted">{greeting()}, Estevão</p>
             <h1>Sua estante</h1>
           </div>
-          <button className="btn-primary" onClick={onNewNotebook}>+ Novo caderno</button>
         </div>
 
-        <section aria-label="Cadernos" className="shelf-books">
-          <div className="shelf-row">
-            {data.notebooks.length === 0 && <p className="study-muted">Nenhum caderno ainda.</p>}
-            {data.notebooks.map((nb, i) => {
-              const total = nb.sections.reduce((a, s) => a + s.pages.length, 0);
-              const h = 190 + Math.min(70, total * 4) + (i % 3) * 8;
-              return (
-                <button key={nb.id} className="book" style={{ background: nb.color, height: h }} onClick={() => onOpenNotebook(nb.id)} aria-label={`Abrir ${nb.name}`} title={nb.name}>
-                  <span className="book-title">{nb.name}</span>
-                  <span className="book-count">{total}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="shelf-plank" />
-        </section>
+        {GROUPS.map(g => {
+          const items = data.notebooks.filter(nb => groupOf(nb) === g.id);
+          return (
+            <section key={g.id} aria-label={`Cadernos de ${g.label}`} className="shelf-books">
+              <div className="shelf-group-head">
+                <h2>{g.label}</h2>
+                <span className="study-muted">{items.length} {items.length === 1 ? 'caderno' : 'cadernos'}</span>
+                <button className="btn-sec" onClick={() => onNewNotebook(g.id)}>+ Novo caderno</button>
+              </div>
+              <div className="shelf-row">
+                {items.length === 0 && <p className="study-muted">Nenhum caderno aqui ainda.</p>}
+                {items.map((nb, i) => {
+                  const total = nb.sections.reduce((a, s) => a + s.pages.length, 0);
+                  const h = 170 + Math.min(60, total * 3) + (i % 3) * 8;
+                  return (
+                    <button key={nb.id} className="book" style={{ background: nb.color, height: h }} onClick={() => onOpenNotebook(nb.id)} aria-label={`Abrir ${nb.name}`} title={nb.name}>
+                      <span className="book-title">{nb.name}</span>
+                      <span className="book-count">{total}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="shelf-plank" />
+            </section>
+          );
+        })}
 
         <div className="shelf-grid">
           <section className="bento-card shelf-recent">

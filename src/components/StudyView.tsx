@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import type { AppData } from '@/types';
+import { groupLabel, groupOf, orderByGroup, startsGroup } from '@/lib/groups';
 import { extractDoubts, weakTopics } from '@/lib/study';
 import type { SimuladoPreset } from './SimuladoPanel';
 
@@ -13,13 +14,17 @@ interface Props {
 
 export function StudyView({ data, onStart, onGoToPage }: Props) {
   const [secIds, setSecIds] = useState<Set<string>>(() => {
-    const nb = data.notebooks.find(n => n.id === data.activeNb) ?? data.notebooks[0];
+    // no Estudo, começa por um caderno de estudo mesmo que o último aberto seja do trabalho
+    const study = data.notebooks.filter(n => groupOf(n) === 'estudo');
+    const nb = study.find(n => n.id === data.activeNb) ?? study[0];
     return new Set(nb ? nb.sections.map(s => s.id) : []);
   });
   const [pickerOpen, setPickerOpen] = useState(false);
   const [keywords, setKeywords] = useState('');
   const [count, setCount] = useState(10);
   const [kind, setKind] = useState<'multipla' | 'curta' | 'misto'>('multipla');
+
+  const ordered = useMemo(() => orderByGroup(data.notebooks), [data]);
 
   const chips = useMemo(() => data.notebooks
     .map(nb => ({ nb, secs: nb.sections.filter(s => secIds.has(s.id)) }))
@@ -61,8 +66,9 @@ export function StudyView({ data, onStart, onGoToPage }: Props) {
             <button className="study-chip add" onClick={() => setPickerOpen(o => !o)} aria-expanded={pickerOpen}>+ Escolher</button>
             {pickerOpen && (
               <div className="study-picker">
-                {data.notebooks.map(nb => (
+                {ordered.map((nb, i) => (
                   <div key={nb.id} className="sim-nb">
+                    {startsGroup(ordered, i) && <div className="sim-group">{groupLabel(groupOf(nb))}</div>}
                     <label className="sim-check sim-nb-name">
                       <input type="checkbox" checked={nb.sections.length > 0 && nb.sections.every(s => secIds.has(s.id))} onChange={() => toggleNb(nb.id)} />
                       <span style={{ color: nb.color }}>●</span> {nb.name}

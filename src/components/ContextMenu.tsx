@@ -11,9 +11,11 @@ interface ContextMenuProps {
   onRename: () => void;
   onDelete: () => void;
   onExport?: () => void;
+  moveLabel?: string;
+  onMove?: () => void;
 }
 
-export function ContextMenu({ x, y, target, onClose, onRename, onDelete, onExport }: ContextMenuProps) {
+export function ContextMenu({ x, y, target, onClose, onRename, onDelete, onExport, moveLabel, onMove }: ContextMenuProps) {
   useEffect(() => {
     const handler = () => onClose();
     document.addEventListener('click', handler);
@@ -36,6 +38,12 @@ export function ContextMenu({ x, y, target, onClose, onRename, onDelete, onExpor
         <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
         Renomear
       </div>
+      {onMove && (
+        <div className="ctx-item" onClick={onMove}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3l4 4-4 4"/><path d="M21 7H8"/><path d="M7 21l-4-4 4-4"/><path d="M3 17h13"/></svg>
+          {moveLabel}
+        </div>
+      )}
       {onExport && (
         <div className="ctx-item" onClick={onExport}>
           <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>

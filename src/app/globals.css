@@ -1415,7 +1415,7 @@ h1, h2, h3, .logo-text { font-family: var(--display); }
 .save-status { display: inline-flex; align-items: center; gap: 6px; }
 .save-status.saved::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #3fbf72; }
 .save-status.saving::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #f0a63c; }
-@media (max-width: 1280px) { .top-btn-label { display: none; } .top-btn kbd { display: none; } }
+@media (max-width: 1500px) { .top-btn-label { display: none; } .top-btn kbd { display: none; } }
 @media (max-width: 900px) { .logo-text { display: none; } .search-container { min-width: 0; } }
 
 /* Estudo / Estante ocupam a área toda */
@@ -1508,3 +1508,21 @@ h1, h2, h3, .logo-text, .page-title-input, .sim-prompt { font-family: var(--disp
 .bento-icon svg { stroke: var(--on-accent); }
 .study-chip, .study-chip.add { border-radius: 6px; }
 .book { color: #0a0a0a; }
+
+/* Grupos Estudo / Trabalho */
+.nb-group + .nb-group { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.nb-group .sidebar-header { padding: 0 8px 6px 4px; }
+.nb-group-toggle { display: flex; align-items: center; gap: 6px; flex: 1; min-height: 32px; padding: 0 4px; border: none; background: none; color: var(--muted); cursor: pointer; font-family: var(--font); text-align: left; border-radius: var(--r-sm); }
+.nb-group-toggle:hover, .nb-group-toggle:hover .sidebar-title { color: var(--text); }
+.nb-group-toggle svg { transition: transform .15s ease; flex-shrink: 0; }
+.nb-group-toggle svg.open { transform: rotate(90deg); }
+.nb-group-count { font-size: 11px; }
+.nb-group-empty { font-size: 12.5px; color: var(--muted); padding: 4px 12px 8px; }
+.nb-group-pick { margin-bottom: 12px; align-self: flex-start; }
+.sim-group { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 4px 0 6px; }
+.sim-nb + .sim-nb > .sim-group { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.shelf-group-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+.shelf-group-head h2 { font-size: 20px; font-weight: 600; }
+.shelf-group-head .btn-sec { margin-left: auto; }
+.shelf-row { min-height: 200px; }
+@media (prefers-reduced-motion: reduce) { .nb-group-toggle svg { transition: none; } }

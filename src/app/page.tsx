@@ -18,7 +18,8 @@ import { StudyView } from '@/components/StudyView';
 import { ShelfView } from '@/components/ShelfView';
 import type { AnswerRecord, Question } from '@/lib/simulado';
 import { mergeLocalData, readLocalData } from '@/lib/importLocal';
-import type { AppData, Page } from '@/types';
+import { GROUPS, groupLabel, groupOf, otherGroup } from '@/lib/groups';
+import type { AppData, NotebookGroup, Page } from '@/types';
 
 export default function Home() {
   return (
@@ -42,7 +43,7 @@ function NoteFlowPage() {
     data, editorRef, titleRef,
     getActivNb, getActivSec, getActivPage,
     flushEditor, selectNotebook, selectSection, selectPage,
-    createNotebook, createSection, createPage,
+    createNotebook, moveNotebook, createSection, createPage,
     renameItem, deleteItem, search, updateData,
     saveStatus, loadError, retrySave, forceSave,
   } = useNoteFlow();
@@ -194,9 +195,16 @@ function NoteFlowPage() {
   const [nbModal, setNbModal] = useState(false);
   const [nbName, setNbName] = useState('');
   const [nbColor, setNbColor] = useState(COLORS[0]);
+  const [nbGroup, setNbGroup] = useState<NotebookGroup>('estudo');
+  const openNbModal = (group?: NotebookGroup) => {
+    // sem grupo definido, usa o do caderno aberto
+    const active = data.notebooks.find(n => n.id === data.activeNb);
+    setNbGroup(group ?? (active ? groupOf(active) : 'estudo'));
+    setNbModal(true);
+  };
   const confirmNb = () => {
     if (!nbName.trim()) return;
-    createNotebook(nbName.trim(), nbColor);
+    createNotebook(nbName.trim(), nbColor, nbGroup);
     setNbModal(false); setNbName('');
     showToast('Caderno criado!');
   };
@@ -231,15 +239,15 @@ function NoteFlowPage() {
   const [importModal, setImportModal] = useState(false);
 
   // Notas antigas guardadas neste navegador (antes do login)
-  const [localImport, setLocalImport] = useState<{ data: AppData; added: number; key: string } | null>(null);
+  const [localImport, setLocalImport] = useState<{ data: AppData; added: number; names: string[]; key: string } | null>(null);
   useEffect(() => {
     if (saveStatus === 'loading') return;
     const local = readLocalData();
     if (!local) return;
     const key = 'nf_import_seen_' + JSON.stringify(local).length;
     try { if (localStorage.getItem(key)) return; } catch {}
-    const { added } = mergeLocalData(data, local);
-    if (added > 0) setLocalImport({ data: local, added, key });
+    const { added, names } = mergeLocalData(data, local);
+    if (added > 0) setLocalImport({ data: local, added, names, key });
     else { try { localStorage.setItem(key, '1'); } catch {} }
     // roda uma vez, logo depois de carregar as notas da conta
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -411,6 +419,8 @@ function NoteFlowPage() {
     return <div className="auth-screen"><div className="auth-card"><p className="auth-muted">Carregando suas notas…</p></div></div>;
   }
 
+  const ctxNb = ctx.target?.type === 'nb' ? data.notebooks.find(n => n.id === ctx.target!.id) : undefined;
+
   return (
     <div className={`app${dark ? ' dark' : ''}${view !== 'caderno' ? ' app-full' : ''}${view === 'caderno' && drawerOpen ? ' with-drawer' : ''}`}>
       {/* TOPBAR */}
@@ -470,11 +480,11 @@ function NoteFlowPage() {
             <span className="top-btn-label">Utilitários</span><kbd>Ctrl J</kbd>
           </button>
         )}
-        <button className="top-btn" onClick={() => setImportModal(true)}>
+        <button className="top-btn" onClick={() => setImportModal(true)} title="Importar PDF" aria-label="Importar PDF">
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           <span className="top-btn-label">Importar PDF</span>
         </button>
-        <button className="top-btn accent" onClick={() => setNbModal(true)}>
+        <button className="top-btn accent" onClick={() => openNbModal()} title="Novo caderno" aria-label="Novo caderno">
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           <span className="top-btn-label">Novo Caderno</span>
         </button>
@@ -508,7 +518,7 @@ function NoteFlowPage() {
         <StudyView data={data} onGoToPage={goToPage} onStart={preset => setSimRun({ preset, k: Date.now() })} />
       )}
       {view === 'estante' && (
-        <ShelfView data={data} onOpenNotebook={openNotebook} onGoToPage={goToPage} onNewNotebook={() => setNbModal(true)} />
+        <ShelfView data={data} onOpenNotebook={openNotebook} onGoToPage={goToPage} onNewNotebook={openNbModal} />
       )}
 
       {view === 'caderno' && <>
@@ -517,7 +527,7 @@ function NoteFlowPage() {
         notebooks={data.notebooks}
         activeNbId={data.activeNb}
         onSelect={selectNotebook}
-        onAdd={() => setNbModal(true)}
+        onAdd={openNbModal}
         onContextMenu={openCtx}
       />
 
@@ -596,7 +606,7 @@ function NoteFlowPage() {
 
       {localImport && (
         <div className="import-banner" role="status">
-          <span>Encontramos {localImport.added} caderno(s) salvos só neste navegador ({localImport.data.notebooks.map(n => n.name).join(', ')}).</span>
+          <span>Encontramos anotações salvas só neste navegador em {localImport.added} caderno(s): {localImport.names.join(', ')}.</span>
           <button className="btn-primary" onClick={acceptLocalImport}>Trazer para a minha conta</button>
           <button className="btn-sec" onClick={dismissLocalImport}>Agora não</button>
         </div>
@@ -611,6 +621,13 @@ function NoteFlowPage() {
           onRename={openRename}
           onDelete={openDeleteConfirm}
           onExport={handleExport}
+          moveLabel={ctxNb ? `Mover para ${groupLabel(otherGroup(groupOf(ctxNb)))}` : undefined}
+          onMove={ctxNb ? () => {
+            const to = otherGroup(groupOf(ctxNb));
+            moveNotebook(ctxNb.id, to);
+            showToast(`"${ctxNb.name}" agora está em ${groupLabel(to)}`);
+            closeCtx();
+          } : undefined}
         />
       )}
 
@@ -633,6 +650,12 @@ function NoteFlowPage() {
           onKeyDown={e => e.key === 'Enter' && confirmNb()}
           autoFocus
         />
+        <span className="modal-label">Grupo</span>
+        <div className="sim-seg nb-group-pick" role="group" aria-label="Grupo do caderno">
+          {GROUPS.map(g => (
+            <button key={g.id} type="button" className={nbGroup === g.id ? 'active' : ''} aria-pressed={nbGroup === g.id} onClick={() => setNbGroup(g.id)}>{g.label}</button>
+          ))}
+        </div>
         <label className="modal-label">Cor de Identificação</label>
         <ColorPicker selected={nbColor} onChange={setNbColor} />
       </Modal>

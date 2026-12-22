@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppData } from '@/types';
+import { groupLabel, groupOf, orderByGroup, startsGroup } from '@/lib/groups';
 import {
   buildClozeQuestions, normalizeAnswer, pagesToText, simuladoToHtml,
   type AnswerRecord, type Question, type SourcePage,
@@ -51,6 +52,8 @@ export function SimuladoPanel({ data, preset, autoStart, variant = 'modal', onFi
   const [given, setGiven] = useState('');
   const [chosen, setChosen] = useState<number | null>(null);
   const [saved, setSaved] = useState(false);
+
+  const ordered = useMemo(() => orderByGroup(data.notebooks), [data]);
 
   const pageIndex = useMemo(() => {
     const m = new Map<string, { title: string; nbId: string }>();
@@ -164,8 +167,9 @@ export function SimuladoPanel({ data, preset, autoStart, variant = 'modal', onFi
             <div className="sim-label">De onde tirar as questões</div>
             <div className="sim-sources">
               {data.notebooks.length === 0 && <p className="auth-muted">Você ainda não tem cadernos.</p>}
-              {data.notebooks.map(nb => (
+              {ordered.map((nb, i) => (
                 <div key={nb.id} className="sim-nb">
+                  {startsGroup(ordered, i) && <div className="sim-group">{groupLabel(groupOf(nb))}</div>}
                   <label className="sim-check sim-nb-name">
                     <input type="checkbox" checked={nb.sections.length > 0 && nb.sections.every(s => selectedSecs.has(s.id))} onChange={() => toggleNb(nb.id)} />
                     <span style={{ color: nb.color }}>●</span> {nb.name}

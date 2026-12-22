@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { AppData, Notebook, Section, Page, ContextTarget } from '@/types';
+import { AppData, Notebook, NotebookGroup, Section, Page, ContextTarget } from '@/types';
 import { getSupabase } from '@/lib/supabase';
 
 export type SaveStatus = 'loading' | 'saved' | 'saving' | 'error' | 'conflict';
@@ -272,8 +272,8 @@ export function useNoteFlow() {
   }, [stripColorStyles]);
 
   // CRUD Notebooks
-  const createNotebook = useCallback((name: string, color: string) => {
-    const nb: Notebook = { id: 'nb' + Date.now(), name, color, sections: [] };
+  const createNotebook = useCallback((name: string, color: string, group: NotebookGroup = 'estudo') => {
+    const nb: Notebook = { id: 'nb' + Date.now(), name, color, group, sections: [] };
     updateData(prev => ({
       ...prev,
       notebooks: [...prev.notebooks, nb],
@@ -282,6 +282,11 @@ export function useNoteFlow() {
       activePage: null,
     }));
   }, [updateData]);
+
+  const moveNotebook = useCallback((nbId: string, group: NotebookGroup) => {
+    flushEditor();
+    updateData(prev => ({ ...prev, notebooks: prev.notebooks.map(n => (n.id === nbId ? { ...n, group } : n)) }));
+  }, [flushEditor, updateData]);
 
   const renameItem = useCallback((target: ContextTarget, newName: string) => {
     flushEditor();
@@ -402,6 +407,7 @@ export function useNoteFlow() {
     selectSection,
     selectPage,
     createNotebook,
+    moveNotebook,
     createSection,
     createPage,
     renameItem,

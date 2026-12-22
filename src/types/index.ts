@@ -12,10 +12,13 @@ export interface Section {
   pages: Page[];
 }
 
+export type NotebookGroup = 'estudo' | 'trabalho';
+
 export interface Notebook {
   id: string;
   name: string;
   color: string;
+  group?: NotebookGroup;
   sections: Section[];
 }
 
