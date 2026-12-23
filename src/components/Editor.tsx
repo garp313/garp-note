@@ -13,6 +13,9 @@ interface EditorProps {
   onMathOpen: () => void;
 }
 
+// A área de escrita começa a 40px da borda; imagens podem avançar até perto dela.
+const MIN_LEFT = -32;
+
 export function Editor({ page, editorRef, titleRef, onFlush, onSave, onAttach, onMathOpen }: EditorProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [prevPageId, setPrevPageId] = useState<string | undefined>(undefined);
@@ -85,7 +88,13 @@ export function Editor({ page, editorRef, titleRef, onFlush, onSave, onAttach, o
 
       setPrevPageId(page.id);
       if (titleRef.current) titleRef.current.value = page.title ?? '';
-      if (editorRef.current) editorRef.current.innerHTML = page.content ?? '';
+      if (editorRef.current) {
+        editorRef.current.innerHTML = page.content ?? '';
+        // Traz de volta o que ficou além da margem esquerda (não dá para rolar até lá)
+        editorRef.current.querySelectorAll<HTMLElement>('.resizable-image-wrapper, .resizable-text-wrapper').forEach(el => {
+          if (parseFloat(el.style.left) < MIN_LEFT) el.style.left = '0px';
+        });
+      }
     }
   }, [page, prevPageId, titleRef, editorRef]);
 
@@ -582,14 +591,21 @@ export function Editor({ page, editorRef, titleRef, onFlush, onSave, onAttach, o
       editor.querySelectorAll('.resizable-image-wrapper, .resizable-text-wrapper').forEach(el => el.classList.remove('selected'));
     };
 
+    // Limite de cima: o topo da área de rolagem (acima dele nada é alcançável)
+    const minTop = () => {
+      const scroller = editor.parentElement;
+      if (!scroller) return 0;
+      return Math.min(0, scroller.getBoundingClientRect().top - scroller.scrollTop - editor.getBoundingClientRect().top + 8);
+    };
+
     const handlePointerMove = (e: PointerEvent) => {
       if (!activeElement) return;
       
       if (isDragging) {
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
-        activeElement.style.left = `${startLeft + dx}px`;
-        activeElement.style.top = `${startTop + dy}px`;
+        activeElement.style.left = `${Math.max(MIN_LEFT, startLeft + dx)}px`;
+        activeElement.style.top = `${Math.max(minTop(), startTop + dy)}px`;
       } else if (isResizing) {
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
@@ -617,6 +633,11 @@ export function Editor({ page, editorRef, titleRef, onFlush, onSave, onAttach, o
           newTop = startTop + dy;
         }
         
+        // ao esticar para a esquerda/cima, para na borda sem empurrar o outro lado
+        if (newLeft < MIN_LEFT && newLeft !== startLeft) { newWidth -= MIN_LEFT - newLeft; newLeft = MIN_LEFT; }
+        const topLimit = minTop();
+        if (newTop < topLimit && newTop !== startTop) { newHeight -= topLimit - newTop; newTop = topLimit; }
+
         if (newWidth > 50) {
           activeElement.style.width = `${newWidth}px`;
           activeElement.style.left = `${newLeft}px`;

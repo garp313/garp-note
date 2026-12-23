@@ -792,13 +792,12 @@ body {
 
 .editor-scroller {
   flex: 1;
-  overflow-y: auto;
+  /* a página usa toda a largura; o que passar da direita rola, não é cortado */
+  overflow: auto;
   display: flex;
   flex-direction: column;
   padding: 24px 40px;
-  max-width: 900px;
   width: 100%;
-  margin: 0 auto;
 }
 
 .page-title-input {
