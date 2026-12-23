@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { useNoteFlow } from '@/hooks/useNoteFlow';
 import { Sidebar } from '@/components/Sidebar';
 import { SectionsBar } from '@/components/SectionsBar';
@@ -79,6 +80,26 @@ function NoteFlowPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [simRun, setSimRun] = useState<{ preset: SimuladoPreset; k: number } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Celular: uma coisa por vez (lista de páginas ou a página aberta)
+  const [pane, setPane] = useState<'lista' | 'pagina'>('lista');
+  const [navOpen, setNavOpen] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [mobileSearch, setMobileSearch] = useState(false);
+  const paneRef = useRef(pane);
+  paneRef.current = pane;
+  const showPage = useCallback(() => {
+    setNavOpen(false);
+    if (paneRef.current === 'pagina') return;
+    // o botão "voltar" do celular volta para a lista em vez de sair do app
+    if (window.matchMedia('(max-width: 768px)').matches) window.history.pushState(null, '', window.location.href);
+    setPane('pagina');
+  }, []);
+  useEffect(() => {
+    const onPop = () => { flushEditor(); setPane('lista'); };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [flushEditor]);
 
   // Toast
   const [toast, setToast] = useState({ msg: '', k: 0 });
@@ -277,10 +298,13 @@ function NoteFlowPage() {
 
   const openNotebook = (nbId: string) => {
     setView('caderno');
+    setPane('lista');
     selectNotebook(nbId);
   };
 
   const goToPage = (pageId: string) => {
+    showPage();
+    if (window.matchMedia('(max-width: 768px)').matches) setDrawerOpen(false);
     setView('caderno');
     flushEditor();
     updateData(prev => {
@@ -342,7 +366,8 @@ function NoteFlowPage() {
   const goToResult = (nbId: string, secId: string, pgId: string) => {
     flushEditor();
     updateData(prev => ({ ...prev, activeNb: nbId, activeSec: secId, activePage: pgId }));
-    setQuery(''); setSearchOpen(false);
+    setQuery(''); setSearchOpen(false); setMobileSearch(false);
+    showPage();
   };
 
   // Close search results when clicking outside
@@ -350,6 +375,7 @@ function NoteFlowPage() {
   useEffect(() => {
     const clickHandler = (e: MouseEvent) => {
       if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setMobileSearch(false);
         setSearchOpen(false);
       }
     };
@@ -422,7 +448,7 @@ function NoteFlowPage() {
   const ctxNb = ctx.target?.type === 'nb' ? data.notebooks.find(n => n.id === ctx.target!.id) : undefined;
 
   return (
-    <div className={`app${dark ? ' dark' : ''}${view !== 'caderno' ? ' app-full' : ''}${view === 'caderno' && drawerOpen ? ' with-drawer' : ''}`}>
+    <div className={`app${dark ? ' dark' : ''}${view !== 'caderno' ? ' app-full' : ''}${view === 'caderno' && drawerOpen ? ' with-drawer' : ''} pane-${activPage ? pane : 'lista'}${navOpen ? ' nav-open' : ''}`}>
       {/* TOPBAR */}
       <header className="topbar">
         <button className={`logo${view === 'estante' ? ' active' : ''}`} onClick={() => { flushEditor(); setView('estante'); }} title="Estante (início)">
@@ -443,7 +469,7 @@ function NoteFlowPage() {
           </button>
         </div>
         
-        <div ref={searchContainerRef} className="search-container">
+        <div ref={searchContainerRef} className={`search-container${mobileSearch ? ' m-open' : ''}`}>
           <div className="search-icon-wrapper">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           </div>
@@ -451,7 +477,8 @@ function NoteFlowPage() {
             ref={searchInputRef}
             className="search-bar"
             type="text"
-            placeholder="Buscar em todos os cadernos…   Ctrl K"
+            placeholder={mobileSearch ? 'Buscar nas anotações…' : 'Buscar em todos os cadernos…   Ctrl K'}
+            aria-label="Buscar em todos os cadernos"
             value={query}
             onChange={e => { setQuery(e.target.value); setSearchOpen(true); }}
             onFocus={() => setSearchOpen(true)}
@@ -474,6 +501,12 @@ function NoteFlowPage() {
           )}
         </div>
 
+        <button className="top-btn round m-only m-search-btn" aria-label="Buscar" onClick={() => { flushSync(() => setMobileSearch(true)); searchInputRef.current?.focus(); }}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        </button>
+        <button className="top-btn round m-only m-more-btn" aria-label="Mais ações" aria-expanded={actionsOpen} onClick={() => setActionsOpen(o => !o)}>⋯</button>
+        {actionsOpen && <div className="m-scrim clear m-only" onClick={() => setActionsOpen(false)} />}
+        <div className={`top-actions${actionsOpen ? ' m-open' : ''}`} onClick={() => setActionsOpen(false)}>
         {view === 'caderno' && (
           <button className={`top-btn${drawerOpen ? ' on' : ''}`} onClick={() => setDrawerOpen(o => !o)} title="Utilitários de estudo desta seção (Ctrl J)" aria-pressed={drawerOpen}>
             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
@@ -499,19 +532,21 @@ function NoteFlowPage() {
         
         <input ref={fileInputRef} type="file" accept="image/*,.pdf" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) handleAttach(f); e.target.value = ''; }} />
         
-        <button className="top-btn round" onClick={toggleDark} title="Alternar modo escuro">
+        <button className="top-btn round" onClick={toggleDark} title="Alternar modo escuro" aria-label="Alternar modo escuro">
           {dark ? (
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
           ) : (
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
           )}
+          <span className="m-label">{dark ? 'Modo claro' : 'Modo escuro'}</span>
         </button>
-        <span className={`save-status ${saveStatus}`} title={saveStatus === 'error' ? 'Clique para tentar agora' : undefined} onClick={saveStatus === 'error' ? () => retrySave() : undefined} role="status">
-          {SAVE_LABEL[saveStatus]}
-        </span>
-        <button className="top-btn" onClick={async () => { flushEditor(); await new Promise(r => setTimeout(r, 300)); await retrySave(); await signOut(); }} title="Sair da conta">
+        <button className="top-btn top-logout" onClick={async () => { flushEditor(); await new Promise(r => setTimeout(r, 300)); await retrySave(); await signOut(); }} title="Sair da conta">
           Sair
         </button>
+        </div>
+        <span className={`save-status ${saveStatus}`} title={saveStatus === 'error' ? 'Clique para tentar agora' : undefined} onClick={saveStatus === 'error' ? () => retrySave() : undefined} role="status">
+          <span className="save-label">{SAVE_LABEL[saveStatus]}</span>
+        </span>
       </header>
 
       {view === 'estudo' && (
@@ -522,17 +557,29 @@ function NoteFlowPage() {
       )}
 
       {view === 'caderno' && <>
+      {navOpen && <div className="m-scrim m-only" onClick={() => setNavOpen(false)} />}
       {/* SIDEBAR */}
       <Sidebar
         notebooks={data.notebooks}
         activeNbId={data.activeNb}
-        onSelect={selectNotebook}
+        onSelect={id => { selectNotebook(id); setPane('lista'); setNavOpen(false); }}
         onAdd={openNbModal}
         onContextMenu={openCtx}
       />
 
       {/* MAIN */}
       <main className="main">
+        <div className="m-crumb m-only">
+          <button className="m-crumb-nb" onClick={() => setNavOpen(true)} aria-label="Escolher caderno">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            {activNb && <span className="nb-dot" style={{ background: activNb.color }} />}
+            <span className="m-crumb-name">{activNb?.name ?? 'Escolher caderno'}</span>
+          </button>
+          <button className="m-crumb-back" onClick={() => window.history.back()}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+            <span className="m-crumb-name">{activSec?.name ?? 'Páginas'}</span>
+          </button>
+        </div>
         {/* SECTIONS BAR */}
         {activNb && (
           <SectionsBar
@@ -549,8 +596,8 @@ function NoteFlowPage() {
           <PagesList
             pages={activSec?.pages ?? []}
             activePageId={data.activePage}
-            onSelect={selectPage}
-            onAdd={createPage}
+            onSelect={id => { selectPage(id); showPage(); }}
+            onAdd={() => { createPage(); showPage(); }}
             onContextMenu={openCtx}
           />
           <div className="editor-wrap">

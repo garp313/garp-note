@@ -22,6 +22,7 @@ export function SectionsBar({ sections, activeSecId, onSelect, onAdd, onContextM
         >
           <span className="sec-color" style={{ background: sec.color }} />
           {sec.name}
+          {sec.id === activeSecId && <button className="item-more" aria-label={`Opções de ${sec.name}`} onClick={e => { e.stopPropagation(); onContextMenu(e, 'sec', sec.id); }}>⋯</button>}
         </div>
       ))}
       <button className="add-sec-btn" onClick={onAdd} title="Nova seção">

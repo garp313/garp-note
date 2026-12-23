@@ -489,6 +489,10 @@ export function Editor({ page, editorRef, titleRef, onFlush, onSave, onAttach, o
     let startLeft = 0;
     let startTop = 0;
 
+    // Em telas pequenas, imagens e caixas aparecem em sequência no texto (CSS).
+    // Arrastar ali gravaria uma posição errada para o computador.
+    const isSmallScreen = () => window.matchMedia('(max-width: 768px)').matches;
+
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement;
       
@@ -505,6 +509,12 @@ export function Editor({ page, editorRef, titleRef, onFlush, onSave, onAttach, o
         return;
       }
       
+      if (isSmallScreen()) {
+        const tapped = target.closest('.resizable-image-wrapper, .resizable-text-wrapper');
+        editor.querySelectorAll('.resizable-image-wrapper, .resizable-text-wrapper').forEach(el => el.classList.toggle('selected', el === tapped));
+        return;
+      }
+
       // 1. Check if we clicked a resize handle
       if (target.classList.contains('resize-handle')) {
         e.preventDefault();
@@ -628,6 +638,7 @@ export function Editor({ page, editorRef, titleRef, onFlush, onSave, onAttach, o
     };
 
     const handleDblClick = (e: MouseEvent) => {
+      if (isSmallScreen()) return;
       const targetEl = e.target as HTMLElement;
       // Only trigger if clicking directly on the editor-content background (not on existing elements/wrappers)
       if (targetEl.classList.contains('editor-content')) {

@@ -58,6 +58,7 @@ export function Sidebar({ notebooks, activeNbId, onSelect, onAdd, onContextMenu 
                       <div className="nb-dot" style={{ background: nb.color }} />
                       <span className="nb-name">{nb.name}</span>
                       <span className="nb-count">{total}</span>
+                      <button className="item-more" aria-label={`Opções de ${nb.name}`} onClick={e => { e.stopPropagation(); onContextMenu(e, 'nb', nb.id); }}>⋯</button>
                     </div>
                   );
                 })}

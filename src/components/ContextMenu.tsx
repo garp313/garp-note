@@ -31,7 +31,7 @@ export function ContextMenu({ x, y, target, onClose, onRename, onDelete, onExpor
   return (
     <div
       className="ctx-menu"
-      style={{ left: x, top: y }}
+      style={{ left: Math.max(8, Math.min(x, window.innerWidth - 200)), top: Math.max(8, Math.min(y, window.innerHeight - 200)) }}
       onClick={e => e.stopPropagation()}
     >
       <div className="ctx-item" onClick={onRename}>

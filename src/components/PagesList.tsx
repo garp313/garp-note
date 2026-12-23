@@ -31,6 +31,7 @@ export function PagesList({ pages, activePageId, onSelect, onAdd, onContextMenu 
             <div className="page-title-small">{pg.title || 'Sem título'}</div>
             <div className="page-preview">{plain || 'Comece a escrever...'}</div>
             <div className="page-date">{pg.date}</div>
+            <button className="item-more" aria-label={`Opções de ${pg.title || 'página'}`} onClick={e => { e.stopPropagation(); onContextMenu(e, 'page', pg.id); }}>⋯</button>
           </div>
         );
       })}
