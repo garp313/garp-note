@@ -1,18 +1,24 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { AppData } from '@/types';
+import type { AppData, SavedSimulado } from '@/types';
 import { groupLabel, groupOf, orderByGroup, startsGroup } from '@/lib/groups';
+import { listSimulados } from '@/lib/simulados';
 import { extractDoubts, weakTopics } from '@/lib/study';
+import { SimuladosList } from './SimuladosList';
 import type { SimuladoPreset } from './SimuladoPanel';
 
 interface Props {
   data: AppData;
   onStart: (preset: SimuladoPreset) => void;
   onGoToPage: (pageId: string) => void;
+  onOpenSimulado: (sim: SavedSimulado, view: 'fazer' | 'ver') => void;
+  onDeleteSimulado: (id: string) => void;
 }
 
-export function StudyView({ data, onStart, onGoToPage }: Props) {
+export function StudyView({ data, onStart, onGoToPage, onOpenSimulado, onDeleteSimulado }: Props) {
+  const [tab, setTab] = useState<'estudar' | 'simulados'>('estudar');
+  const simCount = useMemo(() => listSimulados(data).length, [data]);
   const [secIds, setSecIds] = useState<Set<string>>(() => {
     // no Estudo, começa por um caderno de estudo mesmo que o último aberto seja do trabalho
     const study = data.notebooks.filter(n => groupOf(n) === 'estudo');
@@ -52,6 +58,13 @@ export function StudyView({ data, onStart, onGoToPage }: Props) {
   return (
     <div className="study">
       <div className="study-inner">
+        <div className="study-tabs" role="tablist" aria-label="Estudo">
+          <button role="tab" aria-selected={tab === 'estudar'} className={tab === 'estudar' ? 'active' : ''} onClick={() => setTab('estudar')}>Estudar</button>
+          <button role="tab" aria-selected={tab === 'simulados'} className={tab === 'simulados' ? 'active' : ''} onClick={() => setTab('simulados')}>Meus simulados{simCount ? ` (${simCount})` : ''}</button>
+        </div>
+        {tab === 'simulados' ? (
+          <SimuladosList data={data} onOpen={onOpenSimulado} onDelete={onDeleteSimulado} onNew={() => setTab('estudar')} />
+        ) : <>
         <div className="study-head">
           <h1>O que vamos estudar hoje?</h1>
           <span className="study-muted">Fontes:</span>
@@ -172,6 +185,7 @@ export function StudyView({ data, onStart, onGoToPage }: Props) {
             )}
           </section>
         </div>
+        </>}
       </div>
     </div>
   );

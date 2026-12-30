@@ -17,10 +17,11 @@ import { AuthGate, useAuth } from '@/components/AuthGate';
 import { SimuladoPanel, type SimuladoPreset } from '@/components/SimuladoPanel';
 import { StudyView } from '@/components/StudyView';
 import { ShelfView } from '@/components/ShelfView';
-import type { AnswerRecord, Question } from '@/lib/simulado';
+import type { AnswerRecord } from '@/lib/simulado';
+import { removeSimulado, upsertSimulado } from '@/lib/simulados';
 import { mergeLocalData, readLocalData } from '@/lib/importLocal';
 import { GROUPS, groupLabel, groupOf, otherGroup } from '@/lib/groups';
-import type { AppData, NotebookGroup, Page } from '@/types';
+import type { AppData, NotebookGroup, Page, SavedSimulado } from '@/types';
 
 export default function Home() {
   return (
@@ -78,7 +79,7 @@ function NoteFlowPage() {
     try { localStorage.setItem('nf_view', v); } catch {}
   }, []);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [simRun, setSimRun] = useState<{ preset: SimuladoPreset; k: number } | null>(null);
+  const [simRun, setSimRun] = useState<{ preset: SimuladoPreset; k: number; resume?: { sim: SavedSimulado; view: 'fazer' | 'ver' } } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Celular: uma coisa por vez (lista de páginas ou a página aberta)
@@ -287,10 +288,11 @@ function NoteFlowPage() {
     setLocalImport(null);
   };
 
-  const recordQuiz = (questions: Question[], answers: AnswerRecord[]) => {
-    const at = new Date().toISOString();
-    const attempts = questions
-      .map((q, i) => ({ at, pageId: q.sourcePageId, correct: !!answers[i]?.correct }))
+  const saveSimulado = (sim: SavedSimulado) => updateData(prev => upsertSimulado(prev, sim));
+
+  const recordQuiz = (sim: SavedSimulado, answers: AnswerRecord[], at: string) => {
+    const attempts = sim.questions
+      .map((q, i) => ({ at, pageId: q.sourcePageId, correct: !!answers[i]?.correct, simId: sim.id }))
       .filter(a => a.pageId);
     if (!attempts.length) return;
     updateData(prev => ({ ...prev, quizHistory: [...(prev.quizHistory ?? []), ...attempts].slice(-1000) }));
@@ -550,7 +552,9 @@ function NoteFlowPage() {
       </header>
 
       {view === 'estudo' && (
-        <StudyView data={data} onGoToPage={goToPage} onStart={preset => setSimRun({ preset, k: Date.now() })} />
+        <StudyView data={data} onGoToPage={goToPage} onStart={preset => setSimRun({ preset, k: Date.now() })}
+          onOpenSimulado={(sim, view) => setSimRun({ preset: { secIds: sim.secIds, keywords: sim.keywords, mode: sim.mode }, k: Date.now(), resume: { sim, view } })}
+          onDeleteSimulado={id => { updateData(prev => removeSimulado(prev, id)); showToast('Simulado excluído'); }} />
       )}
       {view === 'estante' && (
         <ShelfView data={data} onOpenNotebook={openNotebook} onGoToPage={goToPage} onNewNotebook={openNbModal} />
@@ -622,6 +626,7 @@ function NoteFlowPage() {
             variant="drawer"
             data={data}
             preset={{ secIds: data.activeSec ? [data.activeSec] : [], count: 5 }}
+            onSave={saveSimulado}
             onFinish={recordQuiz}
             onClose={() => setDrawerOpen(false)}
             onGoToPage={goToPage}
@@ -647,7 +652,7 @@ function NoteFlowPage() {
       )}
 
       {simRun && (
-        <SimuladoPanel key={simRun.k} data={data} preset={simRun.preset} autoStart onFinish={recordQuiz}
+        <SimuladoPanel key={simRun.k} data={data} preset={simRun.preset} autoStart resume={simRun.resume} onSave={saveSimulado} onFinish={recordQuiz}
           onClose={() => setSimRun(null)} onGoToPage={goToPage} onSaveAsPage={saveSimuladoAsPage} />
       )}
 

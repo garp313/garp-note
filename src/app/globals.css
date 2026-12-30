@@ -1659,3 +1659,29 @@ h1, h2, h3, .logo-text, .page-title-input, .sim-prompt { font-family: var(--disp
 @media (max-width: 389px) { .mode-switch button svg { display: none; } .topbar { gap: 6px; } }
 .book-title { flex: 0 1 auto; min-height: 0; }
 .book-count { flex-shrink: 0; padding-top: 6px; }
+
+/* ── Estudo: meus simulados ── */
+.study-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
+.study-tabs button { background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 10px 14px; min-height: 44px; color: var(--muted); font-family: var(--font); font-size: 14px; font-weight: 600; cursor: pointer; }
+.study-tabs button:hover { color: var(--text); }
+.study-tabs button.active { color: var(--text); border-bottom-color: var(--text); }
+.simlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.simlist-item { display: flex; align-items: center; gap: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; }
+.simlist-score { flex: 0 0 76px; font-family: var(--display); font-size: 28px; font-weight: 700; }
+.simlist-score small { font-size: 15px; font-weight: 500; color: var(--muted); }
+.simlist-score.none { color: var(--muted); }
+.simlist-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.simlist-info h3 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.simlist-kw { font-size: 14px; overflow-wrap: anywhere; }
+.simlist-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.simlist-actions .btn-primary, .simlist-actions .btn-sec { min-height: 40px; }
+.simlist-empty { align-items: flex-start; }
+@media (max-width: 768px) {
+  .study-tabs button { flex: 1; }
+  .simlist-item { flex-wrap: wrap; gap: 10px 14px; padding: 14px; }
+  .simlist-score { flex-basis: 64px; font-size: 24px; }
+  .simlist-info { flex-basis: calc(100% - 78px); }
+  .simlist-actions { flex: 1 1 100%; }
+  .simlist-actions button { min-height: 44px; }
+  .simlist-actions .study-muted { flex: 1 1 100%; text-align: right; }
+}

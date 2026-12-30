@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AppData } from '@/types';
+import type { AppData, SavedSimulado } from '@/types';
 import { groupLabel, groupOf, orderByGroup, startsGroup } from '@/lib/groups';
 import {
   buildClozeQuestions, normalizeAnswer, pagesToText, simuladoToHtml,
   type AnswerRecord, type Question, type SourcePage,
 } from '@/lib/simulado';
+import { createSimulado, finishSimulado, resumePoint } from '@/lib/simulados';
 
 export interface SimuladoPreset {
   secIds?: string[];
@@ -22,7 +23,10 @@ interface Props {
   preset?: SimuladoPreset;
   autoStart?: boolean;
   variant?: 'modal' | 'drawer';
-  onFinish?: (questions: Question[], answers: AnswerRecord[]) => void;
+  /** Abre um simulado guardado, para fazer ou só rever as respostas. */
+  resume?: { sim: SavedSimulado; view: 'fazer' | 'ver' };
+  onSave: (sim: SavedSimulado) => void;
+  onFinish?: (sim: SavedSimulado, answers: AnswerRecord[], at: string) => void;
   onClose: () => void;
   onGoToPage: (pageId: string) => void;
   onSaveAsPage: (notebookId: string, title: string, html: string) => void;
@@ -31,7 +35,7 @@ interface Props {
 type Step = 'setup' | 'loading' | 'quiz' | 'result';
 type Mode = 'ia' | 'lacunas';
 
-export function SimuladoPanel({ data, preset, autoStart, variant = 'modal', onFinish, onClose, onGoToPage, onSaveAsPage }: Props) {
+export function SimuladoPanel({ data, preset, autoStart, resume, variant = 'modal', onSave, onFinish, onClose, onGoToPage, onSaveAsPage }: Props) {
   const [step, setStep] = useState<Step>('setup');
   const [selectedSecs, setSelectedSecs] = useState<Set<string>>(() => {
     if (preset?.secIds) return new Set(preset.secIds);
@@ -127,27 +131,66 @@ export function SimuladoPanel({ data, preset, autoStart, variant = 'modal', onFi
     }
   };
 
-  const begin = (qs: Question[]) => {
-    setQuestions(qs); setAnswers([]); setIdx(0);
-    setRevealed(false); setGiven(''); setChosen(null); setSaved(false);
+  // Simulado aberto e as respostas que ainda não foram para o caderno
+  const simRef = useRef<SavedSimulado | null>(resume?.sim ?? null);
+  const pendingRef = useRef<AnswerRecord[] | null>(null);
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  const persist = (sim: SavedSimulado) => { simRef.current = sim; pendingRef.current = null; onSaveRef.current(sim); };
+
+  // Fechou no meio: guarda até onde foi, para continuar depois
+  useEffect(() => () => {
+    if (simRef.current && pendingRef.current) persist({ ...simRef.current, progress: pendingRef.current });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const open = (sim: SavedSimulado) => {
+    const from = resumePoint(sim);
+    const last = from.revealed ? sim.progress![from.idx] : null;
+    const opt = last ? sim.questions[from.idx].options?.indexOf(last.given) ?? -1 : -1;
+    simRef.current = sim;
+    setQuestions(sim.questions); setAnswers(sim.progress ?? []); setIdx(from.idx);
+    setRevealed(from.revealed); setGiven(last?.given ?? ''); setChosen(opt >= 0 ? opt : null); setSaved(false);
     setStep('quiz');
+  };
+
+  const begin = (qs: Question[]) => {
+    const sim = createSimulado(data, { mode, keywords, secIds: Array.from(selectedSecs), questions: qs });
+    persist(sim);
+    open(sim);
   };
 
   const started = useRef(false);
   useEffect(() => {
-    if (autoStart && !started.current) { started.current = true; start(); }
+    if (started.current) return;
+    started.current = true;
+    if (resume?.view === 'ver' && resume.sim.answers) {
+      setQuestions(resume.sim.questions); setAnswers(resume.sim.answers); setStep('result');
+    } else if (resume) open(resume.sim);
+    else if (autoStart) start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const q = questions[idx];
 
   const record = (correct: boolean, value: string) => {
-    setAnswers(prev => { const n = [...prev]; n[idx] = { correct, given: value }; return n; });
+    const n = [...answers]; n[idx] = { correct, given: value };
+    pendingRef.current = n;
+    setAnswers(n);
     setRevealed(true);
   };
 
   const next = () => {
-    if (idx + 1 >= questions.length) { setStep('result'); onFinish?.(questions, answers); return; }
+    if (idx + 1 >= questions.length) {
+      setStep('result');
+      if (simRef.current) {
+        const at = new Date().toISOString();
+        const done = finishSimulado(simRef.current, answers, at);
+        persist(done);
+        onFinish?.(done, answers, at);
+      }
+      return;
+    }
     setIdx(idx + 1); setRevealed(false); setGiven(''); setChosen(null);
   };
 
@@ -311,6 +354,7 @@ export function SimuladoPanel({ data, preset, autoStart, variant = 'modal', onFi
                   <span>{answers[i]?.correct ? '✅' : '❌'}</span>
                   <div>
                     <div>{qq.prompt}</div>
+                    {!answers[i]?.correct && <div className="auth-muted">Sua resposta: {answers[i]?.given || '—'}</div>}
                     <div className="auth-muted">Resposta: {qq.answer}</div>
                     {pageIndex.has(qq.sourcePageId) && (
                       <button className="auth-link" onClick={() => { onGoToPage(qq.sourcePageId); onClose(); }}>
@@ -322,7 +366,8 @@ export function SimuladoPanel({ data, preset, autoStart, variant = 'modal', onFi
               ))}
             </div>
             <div className="modal-actions">
-              <button className="btn-sec" onClick={() => setStep('setup')}>Novo simulado</button>
+              {!resume && <button className="btn-sec" onClick={() => setStep('setup')}>Novo simulado</button>}
+              {simRef.current && <button className="btn-sec" onClick={() => open({ ...simRef.current!, progress: null })}>Refazer</button>}
               <button className="btn-primary" disabled={saved || !firstSelectedNb}
                 onClick={() => { if (firstSelectedNb) { onSaveAsPage(firstSelectedNb, title, simuladoToHtml(questions, answers, title)); setSaved(true); } }}>
                 {saved ? 'Salvo na seção "Simulados" ✓' : 'Salvar como página'}
