@@ -105,3 +105,34 @@ export function simuladoToHtml(questions: Question[], answers: AnswerRecord[], t
   }).join('');
   return `<h2>${esc(title)}</h2><p>Nota: <b>${score} de ${questions.length}</b></p><hr>${items}`;
 }
+
+const unesc = (s: string) => decode(s.replace(/<[^>]+>/g, '')).trim();
+
+/** Caminho de volta de simuladoToHtml. A página de origem de cada questão não fica no HTML. */
+export function parseSimuladoHtml(html: string): { date: string; questions: Question[]; answers: AnswerRecord[] } | null {
+  const head = /^\s*<h2[^>]*>Simulado (\d{2}\/\d{2}\/\d{4})\b/.exec(html);
+  if (!head) return null;
+  const questions: Question[] = [];
+  const answers: AnswerRecord[] = [];
+  for (const part of html.split(/<hr[^>]*>/i).slice(1)) {
+    const prompt = /<p[^>]*><b>\s*\d+\.\s*([\s\S]*?)<\/b><\/p>/.exec(part);
+    const given = /<p[^>]*>\s*(✅|❌) Sua resposta: ([\s\S]*?)<\/p>/.exec(part);
+    const answer = /<p[^>]*>Resposta: <b>([\s\S]*?)<\/b><\/p>/.exec(part);
+    if (!prompt || !given || !answer) { if (unesc(part)) return null; continue; }
+    const lis = Array.from(part.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g), m => m[1]);
+    const correctIndex = lis.findIndex(li => /^\s*<b>/.test(li));
+    const text = unesc(prompt[1]);
+    const expl = /<p[^>]*><i>([\s\S]*?)<\/i><\/p>/.exec(part);
+    questions.push({
+      type: correctIndex >= 0 ? 'multipla' : /_{5,}/.test(text) ? 'lacuna' : 'curta',
+      prompt: text,
+      ...(correctIndex >= 0 ? { options: lis.map(unesc), correctIndex } : {}),
+      answer: unesc(answer[1]),
+      explanation: expl ? unesc(expl[1]) : '',
+      sourcePageId: '',
+    });
+    const g = unesc(given[2]);
+    answers.push({ correct: given[1] === '✅', given: g === '—' ? '' : g });
+  }
+  return questions.length ? { date: head[1], questions, answers } : null;
+}

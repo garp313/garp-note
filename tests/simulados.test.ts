@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createSimulado, finishSimulado, listSimulados, removeSimulado, resumePoint, upsertSimulado } from '../src/lib/simulados';
 import { mergeLocalData } from '../src/lib/importLocal';
 import type { AppData } from '../src/types';
-import type { Question } from '../src/lib/simulado';
+import { parseSimuladoHtml, simuladoToHtml, type Question } from '../src/lib/simulado';
 
 const sec = (id: string, pages: string[]) => ({ id, name: id, color: '#000', pages: pages.map(p => ({ id: p, title: 'T' + p, date: '20/12/2026', content: '' })) });
 const base: AppData = {
@@ -90,4 +90,61 @@ test('excluir um simulado guardado não o traz de volta como antigo', () => {
 test('trazer anotações do navegador mantém os simulados', () => {
   const d = upsertSimulado(base, novo());
   assert.equal(mergeLocalData(d, base).merged.simulados!.length, 1);
+});
+
+// ── Antigos salvos como página ──
+const atAntigo = '2026-12-30T14:34:04.914Z';
+const misto: Question[] = [
+  { type: 'multipla', prompt: 'Qual é "certo" & <ok>?', options: ['x < y', 'a & b', 'c', 'd'], correctIndex: 1, answer: 'a & b', explanation: 'Porque "sim" & pronto.', sourcePageId: '' },
+  { type: 'curta', prompt: 'Por quê?', answer: 'Porque sim.', explanation: '', sourcePageId: '' },
+  { type: 'lacuna', prompt: 'A _____ é a taxa.', answer: 'derivada', explanation: 'Trecho', sourcePageId: '' },
+];
+const respostas = [certo, errado, { correct: true, given: '' }].map((r, i) => (i === 0 ? { ...r, given: 'a & b' } : r));
+const comPagina = (html: string, marks = [true, false, true]): AppData => {
+  const d: AppData = JSON.parse(JSON.stringify(base));
+  d.notebooks[0].sections.push({ id: 'sSim', name: 'Simulados', color: '#000', pages: [{ id: 'pSim', title: 'renomeada', date: '30/12/2026', content: html }] });
+  d.quizHistory = marks.map((correct, i) => ({ at: atAntigo, pageId: ['p1', 'p2', 'p1'][i], correct }));
+  return d;
+};
+const titulo = `Simulado ${new Date(atAntigo).toLocaleDateString('pt-BR')} — 2/3`;
+const html = simuladoToHtml(misto, respostas, titulo);
+
+test('página de simulado volta a ser questões', () => {
+  const r = parseSimuladoHtml(html)!;
+  assert.deepEqual(r.questions, misto);
+  assert.deepEqual(r.answers, respostas);
+  assert.equal(parseSimuladoHtml('<h2>Outra coisa</h2><p>texto</p>'), null);
+});
+
+test('simulado antigo salvo como página pode ser refeito e revisto', () => {
+  const [i] = listSimulados(comPagina(html));
+  assert.equal(i.status, 'feito');
+  assert.deepEqual(i.last, { score: 2, total: 3 });
+  assert.deepEqual(i.sim!.questions.map(q => q.sourcePageId), ['p1', 'p2', 'p1']);
+  assert.deepEqual(i.sim!.answers, respostas);
+  assert.deepEqual(i.sim!.secIds, ['s1', 's2']);
+});
+
+test('refazer o antigo guarda como tentativa nova do mesmo simulado, sem duplicar', () => {
+  const d = comPagina(html);
+  const refeito = finishSimulado(listSimulados(d)[0].sim!, [certo, certo, certo], '2026-12-31T10:00:00.000Z');
+  const l = listSimulados(upsertSimulado(d, refeito));
+  assert.equal(l.length, 1);
+  assert.equal(l[0].attempts, 2);
+  assert.deepEqual(l[0].best, { score: 3, total: 3 });
+});
+
+test('página que não corresponde às respostas não é usada', () => {
+  const [i] = listSimulados(comPagina(html, [false, true, true]));
+  assert.equal(i.status, 'antigo');
+  assert.equal(i.sim, null);
+});
+
+test('excluir um antigo tira da lista e mantém os acertos nas estatísticas', () => {
+  const d = comPagina(html);
+  const depois = removeSimulado(d, listSimulados(d)[0].id);
+  assert.equal(listSimulados(depois).length, 0);
+  assert.equal(depois.quizHistory!.length, 3);
+  const refeito = finishSimulado(listSimulados(d)[0].sim!, [certo, certo, certo], '2026-12-31T10:00:00.000Z');
+  assert.equal(listSimulados(removeSimulado(upsertSimulado(d, refeito), refeito.id)).length, 0);
 });

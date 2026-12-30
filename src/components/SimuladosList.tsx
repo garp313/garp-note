@@ -50,8 +50,7 @@ export function SimuladosList({ data, onOpen, onDelete, onNew }: Props) {
             </p>
             <p className="study-muted">{situation(i)}</p>
           </div>
-          {i.sim && (
-            <div className="simlist-actions">
+          <div className="simlist-actions">
               {confirming === i.id ? (
                 <>
                   <span className="study-muted">Excluir este simulado?</span>
@@ -61,14 +60,13 @@ export function SimuladosList({ data, onOpen, onDelete, onNew }: Props) {
               ) : (
                 <>
                   <button className="auth-link" onClick={() => setConfirming(i.id)} aria-label={`Excluir simulado de ${when(i.date)}`}>Excluir</button>
-                  {i.sim.answers && <button className="btn-sec" onClick={() => onOpen(i.sim!, 'ver')}>Ver respostas</button>}
-                  <button className="btn-primary" onClick={() => onOpen(i.sim!, 'fazer')}>
+                  {i.sim?.answers && <button className="btn-sec" onClick={() => onOpen(i.sim!, 'ver')}>Ver respostas</button>}
+                  {i.sim && <button className="btn-primary" onClick={() => onOpen(i.sim!, 'fazer')}>
                     {i.status === 'andamento' ? 'Continuar' : i.status === 'feito' ? 'Refazer' : 'Fazer'}
-                  </button>
+                  </button>}
                 </>
               )}
-            </div>
-          )}
+          </div>
         </li>
       ))}
     </ul>
