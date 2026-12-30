@@ -2,7 +2,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { NextRequest } from 'next/server';
 import { POST, maxDuration } from '../src/app/api/simulado/route';
-import { buildGenerationConfig, GEMINI_TIMEOUT_MS } from '../src/lib/gemini';
+import { attemptTimeout, buildGenerationConfig, GEMINI_TIMEOUT_MS, modelChain } from '../src/lib/gemini';
 
 const realFetch = globalThis.fetch;
 const realError = console.error;
@@ -64,4 +64,61 @@ test('erro do Gemini registra o motivo no log, sem anotações nem chave', async
   const log = logs.join('\n');
   assert.match(log, /503 UNAVAILABLE/);
   assert.ok(!log.includes('Derivadas') && !log.includes('chave-de-teste'));
+});
+
+const questao = { type: 'curta', prompt: 'O que é derivada?', answer: 'Taxa de variação.', explanation: 'x', sourcePageId: 'p1' };
+const ok = () => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ questions: [questao] }) }] } }] });
+const erro = (status: number, nome: string) => Response.json({ error: { status: nome } }, { status });
+/** Responde a cada chamada com o próximo item e guarda os modelos pedidos. */
+function fila(...respostas: Array<() => Response>) {
+  const modelos: string[] = [];
+  console.error = () => {};
+  globalThis.fetch = (async (url: unknown) => {
+    modelos.push(String(url).match(/models\/([^:]+):/)![1]);
+    return respostas[Math.min(modelos.length, respostas.length) - 1]();
+  }) as typeof fetch;
+  return modelos;
+}
+const timeout = (): Response => { throw new DOMException('timeout', 'TimeoutError'); };
+
+test('ordem dos modelos começa pelo configurado e não repete', () => {
+  assert.deepEqual(modelChain('gemini-3.8-flash'), ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']);
+  assert.deepEqual(modelChain('gemini-3.6-flash'), ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+});
+
+test('o tempo é dividido entre os modelos que faltam', () => {
+  assert.equal(attemptTimeout(90_000, 3), 30_000);
+  assert.equal(attemptTimeout(80_000, 1), 80_000);
+  assert.ok(attemptTimeout(-5, 1) >= 1);
+});
+
+test('modelo cheio, sem cota, lento ou com resposta inválida passa para o próximo', async () => {
+  const invalida = () => Response.json({ candidates: [] });
+  for (const falha of [() => erro(503, 'UNAVAILABLE'), () => erro(429, 'RESOURCE_EXHAUSTED'), () => erro(404, 'NOT_FOUND'), timeout, invalida]) {
+    const modelos = fila(falha, ok);
+    const res = await POST(pedido());
+    assert.equal(res.status, 200);
+    assert.deepEqual(modelos, ['gemini-3.8-flash', 'gemini-3.6-flash']);
+  }
+});
+
+test('dois modelos cheios: usa o terceiro', async () => {
+  const modelos = fila(() => erro(503, 'UNAVAILABLE'), timeout, ok);
+  assert.equal((await POST(pedido())).status, 200);
+  assert.equal(modelos.length, 3);
+});
+
+test('todos cheios: avisa depois de tentar os três', async () => {
+  const modelos = fila(() => erro(503, 'UNAVAILABLE'));
+  const res = await POST(pedido());
+  assert.equal(res.status, 502);
+  assert.match((await res.json()).error, /sobrecarregado/);
+  assert.equal(modelos.length, 3);
+});
+
+test('chave recusada não insiste nos outros modelos', async () => {
+  const modelos = fila(() => erro(403, 'PERMISSION_DENIED'));
+  const res = await POST(pedido());
+  assert.match((await res.json()).error, /403/);
+  assert.equal(modelos.length, 1);
 });

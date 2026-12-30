@@ -231,7 +231,7 @@ export function SimuladoPanel({ data, preset, autoStart, variant = 'modal', onFi
         {step === 'loading' && (
           <div className="sim-body sim-center">
             <div className="sim-spinner" />
-            <p className="auth-muted">Montando seu simulado…</p>
+            <p className="auth-muted">Montando seu simulado… pode levar até 2 minutos.</p>
           </div>
         )}
 
